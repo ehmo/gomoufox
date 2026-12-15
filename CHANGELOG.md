@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Relaunch the shared browser and rebuild a session whose browser process
+  died. When the node-direct sidecar was killed by the OS (for example for
+  running out of memory), `gomoufoxFactory.shared` and each session kept
+  pointing at the dead browser, so every later browser tool call failed with
+  `browser_start_failed` until the MCP server itself was restarted, even
+  though `gomoufox doctor` reported the runtime as healthy.
+
 ## v0.1.34
 
 - Keep realpass memory and CPU caps when a blocked or failed outcome is allowed.

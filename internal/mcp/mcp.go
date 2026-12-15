@@ -2787,8 +2787,17 @@ var errBrowserUnavailable = errors.New("browser unavailable")
 
 // ensureBrowserSession requires session.opMu to be held.
 func (s *Server) ensureBrowserSession(ctx context.Context, session *sessionState) error {
-	if session.browser != nil {
+	if session.browser != nil && browserSessionConnected(session.browser) {
 		return nil
+	}
+	if session.browser != nil {
+		// The browser process behind this session died (for example the
+		// node-direct sidecar was killed for running out of memory). Its
+		// context and page are gone; rebuild the session on a fresh browser
+		// instead of failing every call on the dead handles.
+		dead := session.browser
+		session.browser = nil
+		_ = dead.Close()
 	}
 	if s.browsers == nil {
 		return errBrowserUnavailable
@@ -2799,6 +2808,15 @@ func (s *Server) ensureBrowserSession(ctx context.Context, session *sessionState
 	}
 	session.browser = browser
 	return nil
+}
+
+// browserSessionConnected reports whether a session's browser is still alive.
+// Session implementations that cannot tell are treated as connected.
+func browserSessionConnected(s browserSession) bool {
+	if c, ok := s.(interface{ IsConnected() bool }); ok {
+		return c.IsConnected()
+	}
+	return true
 }
 
 func (s *Server) newBrowserSession(ctx context.Context, session *sessionState) (browserSession, error) {
