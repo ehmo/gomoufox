@@ -2174,6 +2174,7 @@ type fakeMCPBrowser struct {
 	newPageCalls        int
 	contextOptionCounts []int
 	closeCalls          int
+	disconnected        bool
 }
 
 func (b *fakeMCPBrowser) NewContext(_ context.Context, opts ...gomoufox.ContextOption) (mcpContext, error) {
@@ -2202,6 +2203,8 @@ func (b *fakeMCPBrowser) Close() error {
 	b.closeCalls++
 	return nil
 }
+
+func (b *fakeMCPBrowser) IsConnected() bool { return !b.disconnected }
 
 type fakeMCPContext struct {
 	page         *fakeMCPPage
@@ -2994,4 +2997,34 @@ func (l *fakePWLocator) Nth(int) pwbridge.Locator                        { retur
 func (l *fakePWLocator) WaitFor(pwbridge.LocatorWaitForOptions) error    { return nil }
 func (l *fakePWLocator) Screenshot(pwbridge.ScreenshotOptions) ([]byte, error) {
 	return []byte("shot"), nil
+}
+
+func TestGomoufoxFactoryRelaunchesDisconnectedSharedBrowser(t *testing.T) {
+	sharedPage := &fakeMCPPage{title: "Shared", url: "https://example.com"}
+	deadBrowser := &fakeMCPBrowser{context: &fakeMCPContext{page: sharedPage}, disconnected: true}
+	freshPage := &fakeMCPPage{title: "Fresh", url: "https://example.com"}
+	freshBrowser := &fakeMCPBrowser{context: &fakeMCPContext{page: freshPage}}
+	launcher := &fakeGomoufoxLauncher{browsers: []mcpBrowser{deadBrowser, freshBrowser}}
+	factory := &gomoufoxFactory{launcher: launcher}
+
+	if _, err := factory.NewBrowserSession(context.Background(), sessionOptions{id: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(launcher.calls) != 1 {
+		t.Fatalf("first launcher calls = %d, want 1", len(launcher.calls))
+	}
+	// The shared browser process died underneath the factory. The next session
+	// must not reuse the dead handle: it is closed and a fresh browser launched.
+	if _, err := factory.NewBrowserSession(context.Background(), sessionOptions{id: "two"}); err != nil {
+		t.Fatal(err)
+	}
+	if deadBrowser.closeCalls != 1 {
+		t.Fatalf("disconnected shared browser Close calls = %d, want 1", deadBrowser.closeCalls)
+	}
+	if len(launcher.calls) != 2 {
+		t.Fatalf("launcher calls = %d, want 2 (a fresh shared browser after disconnect)", len(launcher.calls))
+	}
+	if freshBrowser.newContextCalls != 1 {
+		t.Fatalf("fresh shared browser newContext calls = %d, want 1", freshBrowser.newContextCalls)
+	}
 }

@@ -44,6 +44,22 @@ type mcpBrowser interface {
 	Close() error
 }
 
+// connectivity is implemented by browsers that can report whether their
+// underlying browser process is still alive. A browser whose process died
+// (for example the node-direct sidecar was killed for running out of memory)
+// must never be handed out again: its contexts are gone and every call on it
+// fails until the process is relaunched.
+type connectivity interface {
+	IsConnected() bool
+}
+
+func browserConnected(b mcpBrowser) bool {
+	if c, ok := b.(connectivity); ok {
+		return c.IsConnected()
+	}
+	return true
+}
+
 type mcpContext interface {
 	NewPage(context.Context) (mcpPage, error)
 	Cookies(context.Context, ...string) ([]gomoufox.Cookie, error)
@@ -80,9 +96,10 @@ type mcpPage interface {
 }
 
 type browserAdapter struct {
-	newContext func(context.Context, ...gomoufox.ContextOption) (mcpContext, error)
-	newPage    func(context.Context, ...gomoufox.ContextOption) (mcpPage, error)
-	close      func() error
+	newContext  func(context.Context, ...gomoufox.ContextOption) (mcpContext, error)
+	newPage     func(context.Context, ...gomoufox.ContextOption) (mcpPage, error)
+	close       func() error
+	isConnected func() bool
 }
 
 type contextAdapter struct {
@@ -191,7 +208,8 @@ func adaptBrowser(b *gomoufox.Browser) browserAdapter {
 			}
 			return adaptPage(p), nil
 		},
-		close: b.Close,
+		close:       b.Close,
+		isConnected: b.IsConnected,
 	}
 }
 
@@ -249,6 +267,14 @@ func (b browserAdapter) NewPage(ctx context.Context, opts ...gomoufox.ContextOpt
 	return b.newPage(ctx, opts...)
 }
 func (b browserAdapter) Close() error { return b.close() }
+
+// IsConnected reports whether the underlying browser process is still alive.
+func (b browserAdapter) IsConnected() bool {
+	if b.isConnected == nil {
+		return true
+	}
+	return b.isConnected()
+}
 
 func (c contextAdapter) NewPage(ctx context.Context) (mcpPage, error) { return c.newPage(ctx) }
 func (c contextAdapter) Cookies(ctx context.Context, urls ...string) ([]gomoufox.Cookie, error) {
@@ -428,6 +454,15 @@ func (f *gomoufoxFactory) browser(ctx context.Context, opts sessionOptions, dedi
 	defer f.mu.Unlock()
 	if f.closed {
 		return nil, false, errBrowserUnavailable
+	}
+	if f.shared != nil && !browserConnected(f.shared) {
+		// The browser process died underneath the shared browser (the
+		// node-direct sidecar is killed when it runs out of memory). Drop the
+		// dead handle and launch a fresh one; reusing it makes every later
+		// call fail with browser_start_failed until the MCP server restarts.
+		dead := f.shared
+		f.shared = nil
+		_ = dead.Close()
 	}
 	if f.shared == nil {
 		browser, err := f.launcher.Launch(ctx, sessionOptions{}, false)
