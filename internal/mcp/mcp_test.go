@@ -3584,6 +3584,7 @@ func (f *fakeBrowserFactory) NewBrowserSession(_ context.Context, opts sessionOp
 }
 
 type fakeBrowserSession struct {
+	disconnected      bool
 	navigateResult    navigateResult
 	navigateCalls     []navigateCall
 	navigateErr       error
@@ -3919,6 +3920,8 @@ func (f *fakeBrowserSession) LoadStorageState(_ context.Context, state *gomoufox
 	return f.loadStateErr
 }
 
+func (f *fakeBrowserSession) IsConnected() bool { return !f.disconnected }
+
 func (f *fakeBrowserSession) Close() error {
 	f.closeCalls++
 	if f.closeFunc != nil {
@@ -4245,5 +4248,29 @@ func requireFields(t *testing.T, tool Tool, want ...string) {
 	}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("%s required = %#v, want %#v", tool.Name, got, want)
+	}
+}
+
+func TestEnsureBrowserSessionRebuildsAfterDisconnect(t *testing.T) {
+	dead := &fakeBrowserSession{disconnected: true}
+	fresh := &fakeBrowserSession{navigateResult: navigateResult{URL: "https://example.com", Title: "Example"}}
+	cfg := defaultTestConfig(t)
+	cfg.Validator = &fakeValidator{}
+	cfg.BrowserFactory = &fakeBrowserFactory{sessions: []*fakeBrowserSession{dead, fresh}}
+	server := newTestServer(t, cfg)
+
+	first := server.Handle(context.Background(), "browser_navigate", raw(`{"url":"https://example.com","session_id":"work"}`))
+	if first.IsError {
+		t.Fatalf("first navigate failed: %#v", first.Payload)
+	}
+	second := server.Handle(context.Background(), "browser_navigate", raw(`{"url":"https://example.com","session_id":"work"}`))
+	if second.IsError {
+		t.Fatalf("navigate on rebuilt session failed: %#v", second.Payload)
+	}
+	if dead.closeCalls != 1 {
+		t.Fatalf("dead session Close calls = %d, want 1", dead.closeCalls)
+	}
+	if len(fresh.navigateCalls) == 0 {
+		t.Fatalf("fresh session was never used")
 	}
 }

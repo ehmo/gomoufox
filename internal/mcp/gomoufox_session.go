@@ -1081,6 +1081,16 @@ func (s *gomoufoxSession) LoadStorageState(ctx context.Context, state *gomoufox.
 	return nil
 }
 
+// IsConnected reports whether the browser process behind this session is still
+// alive. A dead browser must be replaced rather than reused: every call on its
+// context or page fails once the process is gone.
+func (s *gomoufoxSession) IsConnected() bool {
+	if s == nil || s.browser == nil {
+		return false
+	}
+	return browserConnected(s.browser)
+}
+
 func (s *gomoufoxSession) Close() error {
 	var err error
 	if s.observations != nil {
