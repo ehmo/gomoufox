@@ -12,7 +12,7 @@ import (
 
 const stringifiedPrefix = "*STRINGIFIED*"
 
-const camoufoxFirefoxMajor = 135
+const camoufoxFirefoxMajor = 159
 
 var personaFirefoxVersionPattern = regexp.MustCompile(`1[0-9]{2}\.0`)
 

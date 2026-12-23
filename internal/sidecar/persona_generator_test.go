@@ -167,7 +167,7 @@ func TestGeneratedPersonaConfigUsesManagedFirefoxVersion(t *testing.T) {
 		config  Config
 		version string
 	}{
-		{name: "managed default", config: Config{OS: "linux"}, version: "135.0"},
+		{name: "managed default", config: Config{OS: "linux"}, version: "159.0"},
 		{name: "explicit override", config: Config{OS: "linux", FFVersion: 149}, version: "149.0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -187,7 +187,7 @@ func TestManagedPersonaFirefoxMajorMatchesBrowserPin(t *testing.T) {
 	if personaFirefoxVersion(Config{}) != camoufoxFirefoxMajor || personaFirefoxVersion(Config{FFVersion: 149}) != 149 {
 		t.Fatalf("persona Firefox major does not honor the managed pin or override")
 	}
-	if !strings.HasPrefix(CamoufoxBinaryVersion, "v135.") {
+	if !strings.HasPrefix(CamoufoxBinaryVersion, "v159.") {
 		t.Fatalf("Camoufox pin %q changed; update camoufoxFirefoxMajor with the browser pin", CamoufoxBinaryVersion)
 	}
 }

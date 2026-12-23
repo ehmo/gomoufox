@@ -20,13 +20,12 @@ except ModuleNotFoundError:
 from camoufox.sync_api import Camoufox
 from camoufox.addons import DefaultAddons
 import camoufox.pkgman as camoufox_pkgman
-import camoufox.utils as camoufox_utils
 from camoufox.utils import launch_options
 
 
 CATALOG_PATH = pathlib.Path(__file__).with_name("realpass-targets.json")
 GENERATED_PERSONA_OS = "linux"
-CAMOUFOX_BINARY_VERSION = "v135.0.1-beta.24"
+CAMOUFOX_BINARY_VERSION = "v159.0-beta.52"
 
 FINGERPRINT_DETECTOR_EXPRESSION = r"""() => {
 const canvas = document.createElement("canvas");
@@ -250,10 +249,16 @@ def managed_camoufox_executable(override=""):
         / "browser"
     )
     preferred = (
+        "Camoucat.app/Contents/MacOS/camoucat",
+        "Camoucat.app/Contents/MacOS/firefox",
         "Camoufox.app/Contents/MacOS/camoufox",
         "Camoufox.app/Contents/MacOS/firefox",
+        "camoucat-bin",
+        "camoucat",
+        "camoufox-bin",
         "camoufox",
         "firefox",
+        "camoucat.exe",
         "camoufox.exe",
         "firefox.exe",
     )
@@ -274,24 +279,22 @@ def managed_camoufox(executable_path, headless, persona_bundle):
     options = launch_options(
         headless=headless,
         os=GENERATED_PERSONA_OS,
+        executable_path=str(executable),
         exclude_addons=[DefaultAddons.UBO],
         config=config,
         firefox_user_prefs=firefox_user_prefs,
+        canvas_noise=False if persona_bundle else None,
         i_know_what_im_doing=bool(persona_bundle),
     )
     if os.path.realpath(options.get("executable_path", "")) != os.path.realpath(executable):
         raise RuntimeError("Camoufox resolved an unexpected managed browser executable")
-    return Camoufox(from_options=options)
+    return Camoufox(from_options=options, telemetry=False)
 
 
 def configure_managed_camoufox(executable):
     executable = pathlib.Path(executable).resolve()
-    managed_root = executable.parents[3] if sys.platform == "darwin" else executable.parent
-    # Keep every Camoufox package lookup on gomoufox's verified tree. Version
-    # 0.4.11 otherwise consults (and may update) its separate global cache.
+    managed_root = executable.parents[3] if sys.platform == "darwin" and len(executable.parents) > 3 else executable.parent
     camoufox_pkgman.INSTALL_DIR = managed_root
-    camoufox_pkgman.camoufox_path = lambda download_if_missing=True: managed_root
-    camoufox_utils.installed_verstr = lambda: CAMOUFOX_BINARY_VERSION.removeprefix("v")
 
 
 def write_persona_bundle(path, executable_path):
@@ -300,18 +303,22 @@ def write_persona_bundle(path, executable_path):
     options = launch_options(
         headless=True,
         os=GENERATED_PERSONA_OS,
+        executable_path=str(executable),
         exclude_addons=[DefaultAddons.UBO],
+        canvas_noise=False,
         env={},
     )
     if os.path.realpath(options.get("executable_path", "")) != os.path.realpath(executable):
         raise RuntimeError("Camoufox resolved an unexpected managed browser executable")
     config = camoufox_config_from_env(options.get("env") or {})
+    prefs = dict(options.get("firefox_user_prefs") or {})
+    prefs["privacy.baselineFingerprintingProtection.overrides"] = ""
     bundle = {
         "version": 1,
         "persona_os": GENERATED_PERSONA_OS,
         "camoufox_version": CAMOUFOX_BINARY_VERSION,
         "config": config,
-        "firefox_user_prefs": options.get("firefox_user_prefs") or {},
+        "firefox_user_prefs": prefs,
     }
     validate_persona_bundle(bundle)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -367,13 +374,13 @@ def validate_persona_bundle(bundle):
         raise ValueError("persona bundle config and Firefox prefs must be JSON objects")
     for key in (
         "navigator.userAgent",
+        "navigator.platform",
         "navigator.hardwareConcurrency",
         "screen.width",
         "screen.height",
         "fonts",
         "webGl:vendor",
         "webGl:renderer",
-        "canvas:aaOffset",
     ):
         if key not in config:
             raise ValueError(f"persona bundle config missing {key!r}")

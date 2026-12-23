@@ -103,7 +103,7 @@ func InspectInstallation(ctx context.Context, cacheDir, runtimeName string) Inst
 	r.RuntimeAssets.OK, r.RuntimeAssets.Status = true, "verified"
 	r.CamoufoxBin.OK, r.CamoufoxBin.Status = true, "verified"
 	inspectNode(ctx, &r.Node)
-	inspectPlaywrightCLI(ctx, root, &r.Playwright)
+	inspectPlaywrightCLI(ctx, root, &r.Playwright, RequiredPlaywright)
 	return r
 }
 
@@ -161,7 +161,7 @@ func inspectNode(ctx context.Context, check *InstallationCheck) {
 	}
 }
 
-func inspectPlaywrightCLI(ctx context.Context, root RuntimeRoot, check *InstallationCheck) {
+func inspectPlaywrightCLI(ctx context.Context, root RuntimeRoot, check *InstallationCheck, expectedPkg string) {
 	if !check.OK {
 		return
 	}
@@ -171,7 +171,7 @@ func inspectPlaywrightCLI(ctx context.Context, root RuntimeRoot, check *Installa
 		return
 	}
 	check.DriverVersion = strings.TrimPrefix(strings.TrimSpace(string(out)), "Version ")
-	match := check.DriverVersion == RequiredPlaywright && check.PkgVersion == RequiredPlaywright
+	match := check.DriverVersion == RequiredPlaywright && check.PkgVersion == expectedPkg
 	check.Match = &match
 	check.OK = match
 	if !match {
@@ -185,6 +185,7 @@ func inspectPythonInstallation(ctx context.Context, cacheDir string, root Runtim
 		r.Venv.Path = active
 	}
 	r.CamoufoxPkg = InstallationCheck{ExpectedVersion: RequiredCamoufox}
+	expectedPlaywrightPkg := RequiredPlaywright
 	python, err := VenvPython(cacheDir)
 	if err != nil {
 		failInspection(&r.Venv, "missing_environment", err)
@@ -211,8 +212,9 @@ print(json.dumps({"python": platform.python_version(), "camoufox": version("camo
 			if !r.CamoufoxPkg.OK {
 				failInspection(&r.CamoufoxPkg, "version_mismatch", errors.New("Camoufox package is missing or differs from the expected pin"))
 			}
+			expectedPlaywrightPkg = RequiredPlaywrightPython
 			r.Playwright.PkgVersion, r.Playwright.DriverVersion = versions.Playwright, r.Playwright.Version
-			match := versions.Playwright == RequiredPlaywright && r.Playwright.Version == RequiredPlaywright
+			match := versions.Playwright == RequiredPlaywrightPython && r.Playwright.Version == RequiredPlaywright
 			r.Playwright.Match, r.Playwright.OK = &match, match
 			if !match {
 				failInspection(&r.Playwright, "version_mismatch", errors.New("Python Playwright package or managed driver differs from the expected pin"))
@@ -220,7 +222,7 @@ print(json.dumps({"python": platform.python_version(), "camoufox": version("camo
 		}
 	}
 	inspectNode(ctx, &r.Node)
-	inspectPlaywrightCLI(ctx, root, &r.Playwright)
+	inspectPlaywrightCLI(ctx, root, &r.Playwright, expectedPlaywrightPkg)
 	if err := validateCamoufoxBrowserDir(root.BrowserResourcesDir); err != nil {
 		failInspection(&r.CamoufoxBin, "missing_asset", err)
 	} else if err := verifyCamoufoxManifest(root.BrowserResourcesDir); err != nil {

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	playwright "github.com/playwright-community/playwright-go"
+	playwright "github.com/mxschmitt/playwright-go"
 )
 
 func TestRealConnectorConnectReturnsContextErrorBeforeStartingDriver(t *testing.T) {
@@ -1201,7 +1201,7 @@ func (c *fakeBrowserContext) ClearCookies(options ...playwright.BrowserContextCl
 	return nil
 }
 
-func (c *fakeBrowserContext) StorageState(path ...string) (*playwright.StorageState, error) {
+func (c *fakeBrowserContext) StorageState(options ...playwright.BrowserContextStorageStateOptions) (*playwright.StorageState, error) {
 	return c.storageStateResp, c.storageStateErr
 }
 

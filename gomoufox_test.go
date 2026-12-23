@@ -3586,3 +3586,35 @@ func (f *fakeAtomicFile) Write(p []byte) (int, error) {
 }
 
 func (f *fakeAtomicFile) Close() error { return f.closeErr }
+
+func TestNewDriverVersionMismatchReturnsActionableError(t *testing.T) {
+	driverErr := errors.New("please install the driver (v1.64.1) first: driver exists but version not 1.64.1 in : /tmp/playwright")
+	release := make(chan struct{})
+	close(release)
+	for _, tc := range []struct {
+		name      string
+		connector pwbridge.Connector
+	}{
+		{name: "connect", connector: &fakeConnector{err: driverErr}},
+		{name: "prepare", connector: &fakePreparableConnector{started: make(chan struct{}), release: release, err: driverErr}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sidecar := &fakeSidecar{endpoint: "ws://localhost:1234/token"}
+			_, err := New(context.Background(),
+				WithAutoInstall(false),
+				withSidecarFactory(fakeSidecarFactory(sidecar)),
+				withConnector(tc.connector),
+			)
+			if !errors.Is(err, ErrVersionMismatch) {
+				t.Fatalf("error = %v, want ErrVersionMismatch", err)
+			}
+			wantHint := "go get " + sidecarpkg.PlaywrightGoModule + "@" + sidecarpkg.PlaywrightGoVersion
+			if !strings.Contains(err.Error(), wantHint) {
+				t.Fatalf("error missing pin guidance %q: %v", wantHint, err)
+			}
+			if !sidecar.stopped {
+				t.Fatalf("expected sidecar to be stopped on driver version mismatch")
+			}
+		})
+	}
+}

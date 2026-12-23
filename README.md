@@ -5,7 +5,7 @@
 # gomoufox
 
 <p align="center">
-  <img alt="Go 1.26.11" src="https://img.shields.io/badge/Go-1.26.11-00ADD8?logo=go&logoColor=white">
+  <img alt="Go 1.26.12" src="https://img.shields.io/badge/Go-1.26.12-00ADD8?logo=go&logoColor=white">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2ea44f">
   <img alt="coverage 100%" src="https://img.shields.io/badge/coverage-100%25-2ea44f">
   <img alt="MCP ready" src="https://img.shields.io/badge/MCP-ready-7c3aed">
@@ -159,21 +159,26 @@ that directory only when the deployment needs persistent session state.
 | `GOMOUFOX_CAMOUFOX_PATH=/path/to/browser` | ![custom](https://img.shields.io/badge/custom-local%20browser-64748b) | You already have a compatible Camoufox browser directory. |
 
 Default Go, CLI, and MCP flows use the Go-managed node-direct runtime. The
-default install assembles the exact Playwright 1.57 driver from checksum-pinned
+default install assembles the exact Playwright 1.62.1 driver from checksum-pinned
 official `playwright-core` npm and Node.js artifacts, writes the bundled launch
-server and fetches the pinned Camoufox browser archive. Persistent profiles and
-browser-context locale settings use the node-direct runtime; geoip and humanize
-launch options still require the Python sidecar.
+server and fetches the pinned Camoucat (formerly Camoufox) browser archive.
+Persistent profiles and browser-context locale settings use the node-direct
+runtime; geoip and humanize launch options still require the Python sidecar.
+Note that Camoucat `v159.0-beta.52` (`camoufox 0.5.11`) removed browser-side
+cursor humanization in favor of Python client-side wrappers, so `WithHumanize`
+/ `--humanize` is kept for backwards compatibility without browser-side cursor
+motion.
 
 Use `gomoufox install --runtime python` only for the explicit legacy
-Python-sidecar path. That path uses hash-locked wheels and the same exact-tag,
-manifest-verified browser tree and checksum-pinned Playwright driver as
-node-direct. It does not use Camoufox's moving global browser download, and
-fails closed on a missing package or hash mismatch.
+Python-sidecar path. That path uses hash-locked wheels (`camoufox==0.5.11` and
+`playwright==1.62.0`), the same exact-tag, manifest-verified browser tree, and
+the checksum-pinned Playwright `1.62.1` client driver. It does not use
+Camoufox's moving global browser download, and fails closed on a missing
+package or hash mismatch.
 
-The locked Python sidecar requires Python 3.12 through 3.15. Automatic
-selection skips unsupported interpreters, including Python 3.16, and checks
-`python3`, `python`, then `python3.15`, `python3.14`, `python3.13` and `python3.12`.
+The locked Python sidecar requires Python 3.12 through 3.14. Automatic
+selection skips unsupported interpreters, including Python 3.15, and checks
+`python3`, `python`, then `python3.14`, `python3.13` and `python3.12`.
 Use `gomoufox install --runtime python --python /path/to/python3.14` or
 `GOMOUFOX_PYTHON=/path/to/python3.14` to select an interpreter. Interactive
 `open` uses the Python sidecar because humanize is enabled by default.
@@ -534,10 +539,10 @@ Camoufox without producing Go-only failures?
 
 Latest checked evidence:
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md),
-[8-site baseline](docs/benchmarks/2026-11-24-python-bootstrap-full.json), and
-[100-site node-direct artifact](docs/benchmarks/2026-11-24-python-bootstrap-extended.json).
-Both runtimes in the extended comparison used this
-[shared Linux persona](docs/personas/2026-09-08-node-direct-readiness.json).
+[8-site baseline](docs/benchmarks/2026-12-22-camoucat-v159-full.json), and
+[100-site node-direct artifact](docs/benchmarks/2026-12-22-camoucat-v159-extended.json).
+Both runtimes in the extended comparison used a generated shared Linux persona
+bundle (SHA-256 `04564329168d234bff630550f01bba64406dab2a1a8dc7c7297fbde84b237cb0`).
 The current figures include each complete harness process tree: the runner,
 drivers and browser. Both runtimes use a fixed sampling period that includes
 snapshot collection time. Earlier artifacts used a narrower Go resource scope
@@ -547,8 +552,8 @@ Earlier Python-sidecar results remain in the
 
 | Runtime | Passed | Blocked | Failed | Wall ms | Peak RSS MiB | Peak CPU % | Report tokens |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Python Camoufox | 89 | 11 | 0 | 355,031 | 2,820.7 | 439.9 | 83,188 |
-| gomoufox, node-direct Go | 89 | 11 | 0 | 352,321 | 2,592.9 | 383.9 | 13,211 |
+| Python Camoufox | 95 | 5 | 0 | 818,533 | 5,151.9 | 982.9 | 88,275 |
+| gomoufox, node-direct Go | 95 | 5 | 0 | 805,874 | 5,073.5 | 889.2 | 13,067 |
 
 Outcome counts come from the second loop; wall time averages both loops, and
 resource figures use the larger peak.
@@ -556,17 +561,17 @@ resource figures use the larger peak.
 Latest extended validation: 100 targets, 60s timeout, `commit` wait, 3s settle,
 no screenshots, reused browser, compact Go report, 0s extra load-state wait, and
 250,000-byte classification cap. The artifact contains two alternating loops.
-gomoufox passed 89, blocked 11, failed 0. Python Camoufox passed 89, blocked 11,
-failed 0. The run had 0 persistent Go-only regressions and 1 paired outcome
+gomoufox passed 95, blocked 5, failed 0. Python Camoufox passed 95, blocked 5,
+failed 0. The run had 0 persistent Go-only regressions and 0 paired outcome
 mismatches. See the
-[extended artifact](docs/benchmarks/2026-11-24-python-bootstrap-extended.json).
+[extended artifact](docs/benchmarks/2026-12-22-camoucat-v159-extended.json).
 
 | Ratio | node-direct Go / Python Camoufox |
 |---|---:|
-| Wall time | 0.992 |
-| Peak RSS | 0.919 |
-| Peak CPU | 0.873 |
-| Report tokens | 0.159 |
+| Wall time | 0.985 |
+| Peak RSS | 0.985 |
+| Peak CPU | 0.905 |
+| Report tokens | 0.148 |
 
 The release evidence check passed its timing, resource and report-size limits.
 The node-direct benchmark reports `candidate`; all its recorded criteria passed.
@@ -747,7 +752,15 @@ gomoufox pins the browser stack. Upgrade these pieces together.
 
 | gomoufox | playwright-go | Playwright package | Camoufox package | Camoufox browser |
 |---|---|---|---|---|
-| v0.1.x | v0.5700.1 | 1.57.0 | 0.4.11 | v135.0.1-beta.24 |
+| v0.1.x | v0.6201.1 | 1.62.1 | 0.5.11 | v159.0-beta.52 |
+
+Go library consumers should keep `github.com/mxschmitt/playwright-go` pinned to
+the version above (`go get github.com/mxschmitt/playwright-go@v0.6201.1`). If
+`go get -u` or another dependency selects a newer `playwright-go` version,
+Playwright refuses gomoufox's bundled driver with a version mismatch error.
+
+The legacy Python sidecar pins `camoufox==0.5.11` (which wraps `camoucat==0.5.12`)
+and `playwright==1.62.0` (matching the Playwright `1.62` protocol).
 
 Auto-fetch support is verified for macOS arm64 and Linux amd64. Other platforms
 may work with a pre-provisioned browser directory through

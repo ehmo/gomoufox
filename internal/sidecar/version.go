@@ -31,8 +31,8 @@ func CheckCompatibility(ctx context.Context, venvPython string) error {
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrVersionMismatch, err)
 	}
-	if playwrightVersion != RequiredPlaywright && playwrightVersion != RequiredPlaywrightJSON {
-		return fmt.Errorf("%w: installed playwright %s, required %s for camoufox %s and playwright-go %s", ErrVersionMismatch, playwrightVersion, RequiredPlaywright, RequiredCamoufox, PlaywrightGoVersion)
+	if playwrightVersion != RequiredPlaywrightPython && playwrightVersion != RequiredPlaywright && playwrightVersion != RequiredPlaywrightJSON {
+		return fmt.Errorf("%w: installed playwright %s, required %s (Python %s) for camoufox %s and playwright-go %s", ErrVersionMismatch, playwrightVersion, RequiredPlaywright, RequiredPlaywrightPython, RequiredCamoufox, PlaywrightGoVersion)
 	}
 	if camoufoxVersion != RequiredCamoufox {
 		return fmt.Errorf("%w: installed camoufox %s, required %s", ErrVersionMismatch, camoufoxVersion, RequiredCamoufox)

@@ -51,7 +51,9 @@
     "docs/benchmarks/2026-10-28-network-retention-full.json",
     "docs/benchmarks/2026-10-28-network-retention-extended.json",
     "docs/benchmarks/2026-11-24-python-bootstrap-full.json",
-    "docs/benchmarks/2026-11-24-python-bootstrap-extended.json"
+    "docs/benchmarks/2026-11-24-python-bootstrap-extended.json",
+    "docs/benchmarks/2026-12-22-camoucat-v159-full.json",
+    "docs/benchmarks/2026-12-22-camoucat-v159-extended.json"
   ],
   "scripts": [
     "audit-public-release.py",

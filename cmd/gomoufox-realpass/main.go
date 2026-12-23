@@ -699,13 +699,13 @@ func loadPersonaBundle(path string) (*personaBundle, string, error) {
 	}
 	for _, key := range []string{
 		"navigator.userAgent",
+		"navigator.platform",
 		"navigator.hardwareConcurrency",
 		"screen.width",
 		"screen.height",
 		"fonts",
 		"webGl:vendor",
 		"webGl:renderer",
-		"canvas:aaOffset",
 	} {
 		if _, ok := bundle.Config[key]; !ok {
 			return nil, "", fmt.Errorf("persona bundle config missing %q", key)

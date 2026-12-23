@@ -1,13 +1,13 @@
 class Gomoufox < Formula
   desc "Go driver, CLI, and MCP server for Camoufox"
   homepage "https://github.com/ehmo/gomoufox"
-  version "0.1.34"
+  version "0.1.35"
   license "MIT"
 
   on_macos do
     if Hardware::CPU.arm?
-      url "https://github.com/ehmo/gomoufox/releases/download/v0.1.34/gomoufox_0.1.34_darwin_arm64.tar.gz"
-      sha256 "e329f9c6842cc3c575de1e3f5f5e31b10000b622dba19a3874347f593619def6"
+      url "https://github.com/ehmo/gomoufox/releases/download/v0.1.35/gomoufox_0.1.35_darwin_arm64.tar.gz"
+      sha256 "daffcee6dcd4ce39a037bd6fef4f0370415e61efd6bdd6b1c9b652fc94c0da2d"
     else
       odie "gomoufox Homebrew requires Apple Silicon because pinned Camoufox has no supported macOS Intel browser binary"
     end
@@ -17,8 +17,8 @@ class Gomoufox < Formula
     if Hardware::CPU.arm?
       odie "gomoufox Homebrew requires Linux amd64 because pinned Camoufox has no supported Linux ARM browser binary"
     else
-      url "https://github.com/ehmo/gomoufox/releases/download/v0.1.34/gomoufox_0.1.34_linux_amd64.tar.gz"
-      sha256 "682dd25582b80af66e23726b279a59a2db79b7ce08352ddcc3780d9aadeddde3"
+      url "https://github.com/ehmo/gomoufox/releases/download/v0.1.35/gomoufox_0.1.35_linux_amd64.tar.gz"
+      sha256 "2348b73f65099a060a1725295cf86f8fb306346478a1c50d73d8402070508a09"
     end
   end
 

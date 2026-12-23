@@ -2342,7 +2342,7 @@ func (s *Server) sessionSave(ctx context.Context, args json.RawMessage) Response
 			return mcpError("session_export_disabled")
 		}
 		sessionID := defaultSession(in.SessionID)
-		return s.withBrowserSession(ctx, sessionID, nil, func(_ *sessionState, browser browserSession) Response {
+		return s.withBrowserSessionMode(ctx, sessionID, nil, false, func(_ *sessionState, browser browserSession) Response {
 			state, err := browser.SaveStorageState(ctx, "")
 			if err != nil {
 				return browserError(err)
@@ -2363,7 +2363,7 @@ func (s *Server) sessionSave(ctx context.Context, args json.RawMessage) Response
 	}
 	responsePath, _ := s.jail.ConfinedPath(resolved)
 	sessionID := defaultSession(in.SessionID)
-	return s.withBrowserSession(ctx, sessionID, nil, func(_ *sessionState, browser browserSession) Response {
+	return s.withBrowserSessionMode(ctx, sessionID, nil, false, func(_ *sessionState, browser browserSession) Response {
 		state, err := browser.SaveStorageState(ctx, resolved)
 		if err != nil {
 			return browserError(err)
@@ -2506,7 +2506,7 @@ func (s *Server) sessionCreate(_ context.Context, args json.RawMessage) Response
 	if !session.active() {
 		return sessionError(errSessionClosing)
 	}
-	return ok(map[string]any{"created": created, "reused": !created, "session_id": session.id, "headful": session.headful, "browser_started": session.browser != nil, "state_source": session.stateSource()})
+	return ok(map[string]any{"created": created, "reused": !created, "session_id": session.id, "headful": session.headful, "browser_started": session.browser != nil && session.browser.IsConnected(), "state_source": session.stateSource()})
 }
 
 func (s *Server) browserHARStart(ctx context.Context, args json.RawMessage) Response {
@@ -2620,7 +2620,7 @@ func (s *Server) browserHARStart(ctx context.Context, args json.RawMessage) Resp
 		session.harTimer = time.AfterFunc(remaining, func() {
 			_, _ = s.sessions.destroyExpected(in.SessionID, session, true)
 		})
-		err = s.ensureBrowserSession(ctx, session)
+		err = s.ensureBrowserSession(ctx, session, true)
 		if err == nil && !s.sessions.activateExpected(in.SessionID, session) {
 			err = errSessionClosing
 		}
@@ -2761,20 +2761,28 @@ func (s *Server) responseCap(requested int) (int, error) {
 }
 
 func (s *Server) withBrowserSession(ctx context.Context, id string, update func(*sessionState), fn func(*sessionState, browserSession) Response) Response {
+	return s.withBrowserSessionMode(ctx, id, update, true, fn)
+}
+
+func (s *Server) withBrowserSessionMode(ctx context.Context, id string, update func(*sessionState), allowRebuild bool, fn func(*sessionState, browserSession) Response) Response {
 	session, err := s.sessions.touchState(id, update)
 	if err != nil {
 		return sessionError(err)
 	}
-	return s.withBrowserSessionState(ctx, session, fn)
+	return s.withBrowserSessionStateMode(ctx, session, allowRebuild, fn)
 }
 
 func (s *Server) withBrowserSessionState(ctx context.Context, session *sessionState, fn func(*sessionState, browserSession) Response) Response {
+	return s.withBrowserSessionStateMode(ctx, session, true, fn)
+}
+
+func (s *Server) withBrowserSessionStateMode(ctx context.Context, session *sessionState, allowRebuild bool, fn func(*sessionState, browserSession) Response) Response {
 	session.opMu.Lock()
 	defer session.opMu.Unlock()
 	if !session.active() {
 		return sessionError(errSessionClosing)
 	}
-	if err := s.ensureBrowserSession(ctx, session); err != nil {
+	if err := s.ensureBrowserSession(ctx, session, allowRebuild); err != nil {
 		if errors.Is(err, errBrowserUnavailable) {
 			return mcpError("browser_unavailable")
 		}
@@ -2783,12 +2791,29 @@ func (s *Server) withBrowserSessionState(ctx context.Context, session *sessionSt
 	return fn(session, session.browser)
 }
 
-var errBrowserUnavailable = errors.New("browser unavailable")
+var (
+	errBrowserUnavailable  = errors.New("browser unavailable")
+	errBrowserDisconnected = errors.New("browser disconnected")
+)
 
 // ensureBrowserSession requires session.opMu to be held.
-func (s *Server) ensureBrowserSession(ctx context.Context, session *sessionState) error {
-	if session.browser != nil {
+func (s *Server) ensureBrowserSession(ctx context.Context, session *sessionState, allowRebuild bool) error {
+	if session.browser != nil && session.browser.IsConnected() {
 		return nil
+	}
+	if session.browser != nil {
+		// The browser process behind this session died (for example the
+		// node-direct sidecar was killed for running out of memory). Clear the
+		// dead handle and its stale URL before rebuilding; state-preserving
+		// operations (session_save) and active HAR captures must fail explicitly
+		// instead of silently overwriting saved files or recordings.
+		dead := session.browser
+		session.browser = nil
+		session.url = ""
+		_ = dead.Close()
+		if !allowRebuild || session.har != nil {
+			return errBrowserDisconnected
+		}
 	}
 	if s.browsers == nil {
 		return errBrowserUnavailable

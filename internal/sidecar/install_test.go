@@ -256,7 +256,7 @@ func TestCheckPythonVersionMatchesLockedWheels(t *testing.T) {
 	for _, version := range []struct {
 		minor int
 		ok    bool
-	}{{8, false}, {9, false}, {10, false}, {11, false}, {12, true}, {13, true}, {14, true}, {15, true}, {16, false}} {
+	}{{8, false}, {9, false}, {10, false}, {11, false}, {12, true}, {13, true}, {14, true}, {15, false}, {16, false}} {
 		t.Run("3."+strconv.Itoa(version.minor), func(t *testing.T) {
 			python := fakePython(t, "#!"+realPython+"\nimport sys\nsys.version_info = (3, "+strconv.Itoa(version.minor)+", 0)\nexec(sys.argv[2])\n")
 			if err := checkPythonVersion(python); (err == nil) != version.ok {
@@ -279,12 +279,11 @@ func TestFindPythonSkipsUnsupportedDefaultInterpreter(t *testing.T) {
 		candidates map[string]int
 		want       string
 	}{
-		{"supported default", map[string]int{"python3": 15, "python3.14": 14}, "python3"},
-		{"new default", map[string]int{"python3": 16, "python": 11, "python3.15": 15, "python3.14": 14}, "python3.15"},
-		{"3.14 fallback", map[string]int{"python3": 16, "python3.14": 14}, "python3.14"},
-		{"older fallback", map[string]int{"python3": 16, "python3.13": 13}, "python3.13"},
-		{"minimum fallback", map[string]int{"python3": 16, "python3.12": 12}, "python3.12"},
-		{"unsupported only", map[string]int{"python3": 16, "python": 11}, ""},
+		{"supported default", map[string]int{"python3": 14, "python3.13": 13}, "python3"},
+		{"new default", map[string]int{"python3": 15, "python": 11, "python3.14": 14, "python3.13": 13}, "python3.14"},
+		{"older fallback", map[string]int{"python3": 15, "python3.13": 13}, "python3.13"},
+		{"minimum fallback", map[string]int{"python3": 15, "python3.12": 12}, "python3.12"},
+		{"unsupported only", map[string]int{"python3": 15, "python": 11}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -298,7 +297,7 @@ func TestFindPythonSkipsUnsupportedDefaultInterpreter(t *testing.T) {
 			t.Setenv("GOMOUFOX_PYTHON", "")
 			got, err := FindPython("")
 			if tc.want == "" {
-				if got != "" || err == nil || !strings.Contains(err.Error(), "Python 3.12 through 3.15") || !strings.Contains(err.Error(), "GOMOUFOX_PYTHON") {
+				if got != "" || err == nil || !strings.Contains(err.Error(), "Python 3.12 through 3.14") || !strings.Contains(err.Error(), "GOMOUFOX_PYTHON") {
 					t.Fatalf("unsupported interpreters: path=%q err=%v", got, err)
 				}
 			} else if err != nil || got != filepath.Join(dir, tc.want) {
@@ -509,7 +508,7 @@ exit 0
 		t.Fatal(err)
 	}
 	lockText := string(lockData)
-	if !strings.Contains(lockText, "camoufox=="+RequiredCamoufox) || !strings.Contains(lockText, "playwright=="+RequiredPlaywright) || !strings.Contains(lockText, "--hash=sha256:") {
+	if !strings.Contains(lockText, "camoufox=="+RequiredCamoufox) || !strings.Contains(lockText, "playwright=="+RequiredPlaywrightPython) || !strings.Contains(lockText, "--hash=sha256:") {
 		t.Fatalf("camoufox lock = %q", lockText)
 	}
 	if !strings.Contains(text, "install") {
@@ -558,7 +557,7 @@ func TestPythonRequirementsLocksMatchPinsAndFailClosed(t *testing.T) {
 	}
 	camoufoxText := string(camoufoxLock)
 	if !strings.Contains(camoufoxText, "camoufox=="+RequiredCamoufox) ||
-		!strings.Contains(camoufoxText, "playwright=="+RequiredPlaywright) ||
+		!strings.Contains(camoufoxText, "playwright=="+RequiredPlaywrightPython) ||
 		!strings.Contains(camoufoxText, "--hash=sha256:") {
 		t.Fatalf("camoufox lock does not match pins")
 	}
@@ -666,7 +665,7 @@ func TestEnsureInstalledPropagatesLocalFailureBranches(t *testing.T) {
 
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("GOMOUFOX_PYTHON", "")
-	if err := EnsureInstalled(context.Background(), InstallOptions{VenvDir: t.TempDir(), PythonBin: "missing-python", Runtime: RuntimePython}); err == nil || !strings.Contains(err.Error(), "Python 3.12 through 3.15") {
+	if err := EnsureInstalled(context.Background(), InstallOptions{VenvDir: t.TempDir(), PythonBin: "missing-python", Runtime: RuntimePython}); err == nil || !strings.Contains(err.Error(), "Python 3.12 through 3.14") {
 		t.Fatalf("python discovery err = %v", err)
 	}
 
@@ -745,7 +744,7 @@ func TestInstallLifecycleAdditionalLocalBranchEdges(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("GOMOUFOX_PYTHON", "")
-	if err := EnsureInstalled(context.Background(), InstallOptions{Runtime: RuntimePython}); err == nil || !strings.Contains(err.Error(), "Python 3.12 through 3.15") {
+	if err := EnsureInstalled(context.Background(), InstallOptions{Runtime: RuntimePython}); err == nil || !strings.Contains(err.Error(), "Python 3.12 through 3.14") {
 		t.Fatalf("default venv install err = %v", err)
 	}
 
@@ -937,7 +936,7 @@ func TestLinuxCamoufoxBinDiscovery(t *testing.T) {
 	if !isBrowserExecutableName("camoufox-bin") {
 		t.Fatal("camoufox-bin was not classified as a Linux browser executable")
 	}
-	if got := browserExecutableCandidates(); len(got) != 3 || got[0] != "camoufox-bin" || got[1] != "camoufox" || got[2] != "firefox" {
+	if got := browserExecutableCandidates(); len(got) != 5 || got[0] != "camoucat-bin" || got[1] != "camoucat" || got[2] != "camoufox-bin" || got[3] != "camoufox" || got[4] != "firefox" {
 		t.Fatalf("Linux candidates = %#v", got)
 	}
 }
@@ -992,10 +991,10 @@ func TestRuntimePlatformHelpersCanBeExercisedLocally(t *testing.T) {
 	if got, want := mustVenvPip(t, venv), filepath.Join(venv, "Scripts", "pip.exe"); got != want {
 		t.Fatalf("windows pip = %q want %q", got, want)
 	}
-	if !isBrowserExecutableName("FIREFOX.EXE") || isBrowserExecutableName("firefox") {
+	if !isBrowserExecutableName("FIREFOX.EXE") || !isBrowserExecutableName("CAMOUCAT.EXE") || isBrowserExecutableName("firefox") {
 		t.Fatalf("windows executable classifier mismatch")
 	}
-	if got := browserExecutableCandidates(); len(got) != 2 || got[0] != "firefox.exe" || got[1] != "camoufox.exe" {
+	if got := browserExecutableCandidates(); len(got) != 3 || got[0] != "camoucat.exe" || got[1] != "firefox.exe" || got[2] != "camoufox.exe" {
 		t.Fatalf("windows candidates = %#v", got)
 	}
 	nonExecutable := filepath.Join(t.TempDir(), "firefox.exe")
@@ -1011,10 +1010,10 @@ func TestRuntimePlatformHelpersCanBeExercisedLocally(t *testing.T) {
 	restore()
 
 	restore = setSidecarRuntime(t, "freebsd", "amd64")
-	if got := browserExecutableCandidates(); len(got) != 2 || got[0] != "firefox" || got[1] != "camoufox" {
+	if got := browserExecutableCandidates(); len(got) != 3 || got[0] != "firefox" || got[1] != "camoucat" || got[2] != "camoufox" {
 		t.Fatalf("default candidates = %#v", got)
 	}
-	if !isBrowserExecutableName("firefox") || !isBrowserExecutableName("camoufox") || isBrowserExecutableName("camoufox-bin") {
+	if !isBrowserExecutableName("firefox") || !isBrowserExecutableName("camoucat") || !isBrowserExecutableName("camoufox") || isBrowserExecutableName("camoufox-bin") {
 		t.Fatal("default executable classifier mismatch")
 	}
 	t.Setenv("XDG_CACHE_HOME", xdgCache)
@@ -1064,7 +1063,7 @@ func TestEnsureBinaryDownloadsExactPinnedAssetWithoutPython(t *testing.T) {
 	if err := EnsureBinary(context.Background(), filepath.Join(t.TempDir(), "missing-python"), InstallOptions{VenvDir: venv}); err != nil {
 		t.Fatal(err)
 	}
-	wantPath := "/" + CamoufoxBinaryVersion + "/camoufox-" + strings.TrimPrefix(CamoufoxBinaryVersion, "v") + "-lin.x86_64.zip"
+	wantPath := "/" + CamoufoxBinaryVersion + "/camoucat-" + strings.TrimPrefix(CamoufoxBinaryVersion, "v") + "-lin.x86_64.zip"
 	if requestedPath != wantPath {
 		t.Fatalf("download path = %q, want %q", requestedPath, wantPath)
 	}
@@ -1214,7 +1213,7 @@ func TestCheckCompatibilityWithFakePythonAndPackageJSON(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fake shell python is unix-only")
 	}
-	for _, playwrightVersion := range []string{RequiredPlaywright, RequiredPlaywrightJSON} {
+	for _, playwrightVersion := range []string{RequiredPlaywrightPython, RequiredPlaywright, RequiredPlaywrightJSON} {
 		t.Run(playwrightVersion, func(t *testing.T) {
 			siteRoot := fakePlaywrightPackage(t, playwrightVersion)
 			python := fakeCompatPython(t, siteRoot, RequiredCamoufox, 0)

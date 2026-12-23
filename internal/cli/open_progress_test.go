@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/ehmo/gomoufox"
-	"github.com/playwright-community/playwright-go"
+	"github.com/mxschmitt/playwright-go"
 )
 
 func TestLocalOpenWritesReadyLineBeforeClose(t *testing.T) {

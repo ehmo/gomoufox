@@ -39,6 +39,7 @@ type browserSession interface {
 	// LoadStorageState replaces the active non-persistent browser context.
 	// Implementations must leave the current context active if replacement setup fails.
 	LoadStorageState(context.Context, *gomoufox.StorageState) error
+	IsConnected() bool
 	Close() error
 }
 

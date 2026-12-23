@@ -1,2 +1,2 @@
-camoufox[geoip]==0.4.11
-playwright==1.57.0
+camoufox[geoip]==0.5.11
+playwright==1.62.0

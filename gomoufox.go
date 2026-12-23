@@ -3,9 +3,11 @@ package gomoufox
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/ehmo/gomoufox/internal/policy"
 	"github.com/ehmo/gomoufox/internal/pwbridge"
+	"github.com/ehmo/gomoufox/internal/sidecar"
 )
 
 // New launches a Camoufox-backed Firefox browser and returns a connected
@@ -66,7 +68,7 @@ func newBrowser(ctx context.Context, cfg launchConfig) (*Browser, error) {
 		preparedResult := <-prepareCh
 		if preparedResult.err != nil {
 			manager.Stop(context.Background())
-			return nil, fmt.Errorf("%w: %s", ErrConnect, policy.Redact(preparedResult.err.Error()))
+			return nil, mapConnectError(preparedResult.err)
 		}
 		prepared = preparedResult.connector
 		connector = prepared
@@ -77,7 +79,7 @@ func newBrowser(ctx context.Context, cfg launchConfig) (*Browser, error) {
 		if prepared != nil {
 			_ = prepared.Stop()
 		}
-		return nil, fmt.Errorf("%w: %s", ErrConnect, policy.Redact(err.Error()))
+		return nil, mapConnectError(err)
 	}
 	b := &Browser{
 		cfg:     cfg,
@@ -112,6 +114,23 @@ func prepareConnector(ctx context.Context, connector pwbridge.Connector) (<-chan
 		ch <- connectorPrepareResult{connector: prepared, err: err}
 	}()
 	return ch, cancelPrepare
+}
+
+func mapConnectError(err error) error {
+	redacted := policy.Redact(err.Error())
+	if strings.Contains(redacted, "driver exists but version not ") {
+		return fmt.Errorf(
+			"%w: %s; gomoufox bundles Playwright %s for %s %s; pin that module version in go.mod (for example: go get %s@%s)",
+			ErrVersionMismatch,
+			redacted,
+			sidecar.RequiredPlaywright,
+			sidecar.PlaywrightGoModule,
+			sidecar.PlaywrightGoVersion,
+			sidecar.PlaywrightGoModule,
+			sidecar.PlaywrightGoVersion,
+		)
+	}
+	return fmt.Errorf("%w: %s", ErrConnect, redacted)
 }
 
 func stopPreparedConnector(ch <-chan connectorPrepareResult, cancel context.CancelFunc) {

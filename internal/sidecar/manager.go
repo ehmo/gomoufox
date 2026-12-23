@@ -618,6 +618,9 @@ func launchArgsJSON(cfg Config) ([]byte, error) {
 	if cfg.Window == nil && !cfg.FingerprintExact {
 		launchArgs["_native_window"] = true
 	}
+	if v, ok := cfg.FirefoxPrefs["privacy.baselineFingerprintingProtection.overrides"].(string); ok && v == "" {
+		launchArgs["canvas_noise"] = false
+	}
 	if len(cfg.Fingerprint) > 0 {
 		launchArgs["config"] = cfg.Fingerprint
 	}
@@ -690,58 +693,40 @@ import subprocess
 import signal
 import sys
 import orjson
-from browserforge.fingerprints import Screen
+from camoufox.fingerprints import Screen
 from camoufox.addons import DefaultAddons
 import camoufox.pkgman as camoufox_pkgman
-import camoufox.utils as camoufox_utils
 from camoufox.server import LAUNCH_SCRIPT, get_nodejs, launch_options, to_camel_case_dict
-` + pythonNativeWindowScript + `
-launch_kwargs = orjson.loads(sys.stdin.buffer.read())
-window_keys = native_window_keys(launch_kwargs)
-managed_executable_path = launch_kwargs.pop("executable_path", None)
-if managed_executable_path:
-    managed_executable = Path(managed_executable_path).resolve()
-    managed_root = managed_executable.parents[3] if sys.platform == "darwin" else managed_executable.parent
-    # Camoufox 0.4.11 otherwise consults its moving global browser cache for
-    # properties, version, and addons even when executable_path is supplied.
-    camoufox_pkgman.INSTALL_DIR = managed_root
-    camoufox_pkgman.camoufox_path = lambda download_if_missing=True: managed_root
-    camoufox_utils.installed_verstr = lambda: "135.0.1-beta.24"
-    launch_kwargs["exclude_addons"] = [DefaultAddons.UBO]
-persistent_user_data_dir = None
-if launch_kwargs.pop("persistent_context", False):
-    persistent_user_data_dir = launch_kwargs.pop("user_data_dir", None)
-screen_value = launch_kwargs.get("screen")
-if isinstance(screen_value, dict):
-    width = screen_value.get("width")
-    height = screen_value.get("height")
-    launch_kwargs["screen"] = Screen(min_width=width, max_width=width, min_height=height, max_height=height)
-window_value = launch_kwargs.get("window")
-if isinstance(window_value, dict):
-    launch_kwargs["window"] = (window_value.get("width"), window_value.get("height"))
-webgl_value = launch_kwargs.get("webgl_config")
-if isinstance(webgl_value, dict):
-    launch_kwargs["webgl_config"] = (webgl_value.get("vendor"), webgl_value.get("renderer"))
-with contextlib.redirect_stdout(sys.stderr):
-    config = launch_options(**launch_kwargs)
-apply_native_window(config, window_keys)
-if managed_executable_path and os.path.realpath(config.get("executable_path", "")) != os.path.realpath(managed_executable_path):
-    raise RuntimeError("Camoufox resolved an unexpected managed browser executable")
-if config.get("proxy") is None:
-    config.pop("proxy", None)
+` + pythonNativeWindowScript + pythonLaunchOptionsScript + `
 nodejs = get_nodejs()
-payload = to_camel_case_dict(config)
-payload["host"] = "127.0.0.1"
-if persistent_user_data_dir:
-    payload["_userDataDir"] = persistent_user_data_dir
-    payload["_sharedBrowser"] = True
+driver_package = Path(nodejs).parent / "package"
 data = orjson.dumps(payload)
-process = subprocess.Popen([nodejs, str(LAUNCH_SCRIPT)], cwd=Path(nodejs).parent / "package", stdin=subprocess.PIPE, text=True)
-signal.signal(signal.SIGTERM, lambda signum, frame: process.send_signal(signum))
-if process.stdin:
-    process.stdin.write(base64.b64encode(data).decode())
-    process.stdin.close()
-raise SystemExit(process.wait())
+process = subprocess.Popen(
+    [nodejs, str(LAUNCH_SCRIPT), str(driver_package), "firefox"],
+    cwd=driver_package,
+    stdin=subprocess.PIPE,
+    text=True,
+)
+def shutdown_child(signum, frame):
+    try:
+        process.send_signal(signum)
+    except OSError:
+        pass
+signal.signal(signal.SIGTERM, shutdown_child)
+try:
+    if process.stdin:
+        try:
+            process.stdin.write(base64.b64encode(data).decode() + "\n")
+            process.stdin.flush()
+        except BrokenPipeError:
+            pass
+    raise SystemExit(process.wait())
+finally:
+    if process.stdin and not process.stdin.closed:
+        try:
+            process.stdin.close()
+        except OSError:
+            pass
 `)
 	if err := safefile.WriteFile0600(path, content, true); err != nil {
 		return "", err

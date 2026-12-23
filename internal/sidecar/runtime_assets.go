@@ -27,7 +27,7 @@ import (
 const (
 	runtimeAssetManifestSchemaVersion = 1
 	runtimeAssetReadyMarker           = ".gomoufox-runtime-ready"
-	playwrightDriverNodeVersion       = "24.11.1"
+	playwrightDriverNodeVersion       = "24.19.0"
 	playwrightCoreArchiveMaxBytes     = 32 << 20
 	playwrightCoreExtractedMaxBytes   = 64 << 20
 	playwrightCoreMaxEntries          = 4096
@@ -39,22 +39,22 @@ var (
 	installPlaywrightDriverForRuntime = installRuntimePlaywrightDriver
 	installCamoufoxBrowserForRuntime  = installRuntimeCamoufoxBrowser
 	runtimeAssetHTTPClient            = http.DefaultClient
-	camoufoxReleaseAssetBaseURL       = "https://github.com/daijro/camoufox/releases/download"
+	camoufoxReleaseAssetBaseURL       = "https://github.com/daijro/camoucat/releases/download"
 	// The package digest is npm's dist.integrity SHA-512 for
-	// playwright-core@1.57.0. Node 24.11.1 and the per-platform SHA-256 values
-	// come from Playwright v1.57.0's build-playwright-driver.sh and Node's signed
+	// playwright-core@1.62.1. Node 24.19.0 and the per-platform SHA-256 values
+	// come from Playwright v1.62.1 / playwright-go v0.6201.1 and Node's signed
 	// SHASUMS256.txt release manifest.
-	playwrightCorePackageURL     = "https://registry.npmjs.org/playwright-core/-/playwright-core-1.57.0.tgz"
-	playwrightCorePackageSHA512  = "6a04dc2a5330fe68c158e9c3ea4159b6d000187822fcdc34099da8e89a9649b325236d7d94014b6590b2a81c93b2f54026ae570391fc700e8faef051a41584b9"
+	playwrightCorePackageURL     = "https://registry.npmjs.org/playwright-core/-/playwright-core-1.62.1.tgz"
+	playwrightCorePackageSHA512  = "c0f612c0404963d187ada2125eacaab71d276b42e93b75c45fb8cd0e19ed6dec7bb73512ee42e766c3a516bb85241e078bfae10cc8d71aa1dec0367af2761957"
 	playwrightNodeReleaseBaseURL = "https://nodejs.org/dist"
 	playwrightNodeAssets         = map[string]playwrightNodeAsset{
 		"darwin/arm64": {
-			Filename: "node-v24.11.1-darwin-arm64.tar.gz",
-			SHA256:   "b05aa3a66efe680023f930bd5af3fdbbd542794da5644ca2ad711d68cbd4dc35",
+			Filename: "node-v24.19.0-darwin-arm64.tar.gz",
+			SHA256:   "8294b7aa9b03997481c06babf1e8b270c859358f27da57a11509afe537ac381d",
 		},
 		"linux/amd64": {
-			Filename: "node-v24.11.1-linux-x64.tar.gz",
-			SHA256:   "58a5ff5cc8f2200e458bea22e329d5c1994aa1b111d499ca46ec2411d58239ca",
+			Filename: "node-v24.19.0-linux-x64.tar.gz",
+			SHA256:   "f625d97cd707df4ff96254916fbc5ff014f09c09effe5a1e0ca8f6d41a8789d4",
 		},
 	}
 	runtimeAssetFiles = runtimeAssetFileOperations{
@@ -848,17 +848,29 @@ const runtimeLaunchServerJS = `"use strict";
 
 const path = require("path");
 const playwrightRoot = path.dirname(require.resolve("playwright-core"));
-const { BrowserServerLauncherImpl } = require(path.join(playwrightRoot, "lib", "browserServerImpl.js"));
-const { DispatcherConnection } = require(path.join(playwrightRoot, "lib", "server", "dispatchers", "dispatcher.js"));
+const playwright = require("playwright-core");
+const { DispatcherConnection } = require(path.join(playwrightRoot, "lib", "coreBundle.js")).server;
 
 // The upstream 10,000-request cache can exhaust the sidecar's 64 MiB heap.
 // Disposing a Request also disposes its Response through the protocol's GC path.
 const completedRequestLimit = 512;
 const collectDispatchers = DispatcherConnection.prototype.maybeDisposeStaleDispatchers;
-function hasActiveOperation(dispatcher) {
-  if (dispatcher._activeProgressControllers.size) return true;
+function activeObjectIds(connection) {
+  const ids = new Set();
+  if (connection && connection._activeProgressControllers) {
+    for (const controller of connection._activeProgressControllers.values()) {
+      if (controller && controller.metadata && controller.metadata.objectId) {
+        ids.add(controller.metadata.objectId);
+      }
+    }
+  }
+  return ids;
+}
+function hasActiveOperation(dispatcher, activeIds) {
+  if (dispatcher._activeProgressControllers && dispatcher._activeProgressControllers.size) return true;
+  if (activeIds.has(dispatcher._guid)) return true;
   for (const child of dispatcher._dispatchers.values()) {
-    if (hasActiveOperation(child)) return true;
+    if (hasActiveOperation(child, activeIds)) return true;
   }
   return false;
 }
@@ -870,6 +882,7 @@ DispatcherConnection.prototype.maybeDisposeStaleDispatchers = function(bucket) {
       const newestGuid = Array.from(this._dispatchersByBucket.get(bucket) || []).pop();
       const newest = this._dispatcherByGuid.get(newestGuid);
       const constructingRequest = bucket === "Request" ? newest : newest?._parent;
+      const activeIds = activeObjectIds(this);
       let completed = 0;
       const candidates = [];
       for (const guid of requests) {
@@ -878,7 +891,7 @@ DispatcherConnection.prototype.maybeDisposeStaleDispatchers = function(bucket) {
         const request = dispatcher._object;
         if (request._responseEndTiming < 0 && request._failureText === null) continue;
         completed++;
-        if (dispatcher !== constructingRequest && !hasActiveOperation(dispatcher)) candidates.push(dispatcher);
+        if (dispatcher !== constructingRequest && !hasActiveOperation(dispatcher, activeIds)) candidates.push(dispatcher);
       }
       for (const dispatcher of candidates) {
         if (completed <= completedRequestLimit) break;
@@ -897,7 +910,7 @@ async function main() {
   const encoded = input.trim();
   const payload = encoded ? JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) : {};
   payload.host = "127.0.0.1";
-  const browser = await new BrowserServerLauncherImpl("firefox").launchServer(payload);
+  const browser = await playwright.firefox.launchServer(payload);
   console.log(browser.wsEndpoint());
 
 }
@@ -918,7 +931,7 @@ func downloadRuntimeCamoufoxBrowser(ctx context.Context, root RuntimeRoot, opts 
 	}
 	binarySizeWarningOnce.Do(func() {
 		if binarySizeWarningWriter != nil {
-			_, _ = fmt.Fprintln(binarySizeWarningWriter, "gomoufox: Camoufox browser download is approximately 300-660 MB")
+			_, _ = fmt.Fprintln(binarySizeWarningWriter, "gomoufox: Camoufox browser download is approximately 1.7 GB")
 		}
 	})
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, assetURL, nil)
@@ -1022,7 +1035,7 @@ func camoufoxReleaseAssetURL(version, goos, goarch string) (string, error) {
 		return "", fmt.Errorf("%w: no Camoufox browser release asset for %s/%s", ErrNotInstalled, goos, goarch)
 	}
 	plain := strings.TrimPrefix(version, "v")
-	return strings.TrimRight(camoufoxReleaseAssetBaseURL, "/") + "/" + version + "/camoufox-" + plain + "-" + platform + ".zip", nil
+	return strings.TrimRight(camoufoxReleaseAssetBaseURL, "/") + "/" + version + "/camoucat-" + plain + "-" + platform + ".zip", nil
 }
 
 func unzipRuntimeAsset(archivePath, dst string) error {

@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/playwright-community/playwright-go"
+	"github.com/mxschmitt/playwright-go"
 
 	gomoufox "github.com/ehmo/gomoufox"
 	"github.com/ehmo/gomoufox/internal/agents"
@@ -5277,7 +5277,7 @@ func (c *fakePlaywrightStorageContext) Cookies(urls ...string) ([]playwright.Coo
 	return c.cookies, c.cookiesErr
 }
 
-func (c *fakePlaywrightStorageContext) StorageState(path ...string) (*playwright.StorageState, error) {
+func (c *fakePlaywrightStorageContext) StorageState(options ...playwright.BrowserContextStorageStateOptions) (*playwright.StorageState, error) {
 	return c.state, c.err
 }
 

@@ -2147,6 +2147,7 @@ func TestGomoufoxFactoryClosedDedicatedAndNilClose(t *testing.T) {
 type fakeGomoufoxLauncher struct {
 	browsers []mcpBrowser
 	calls    []launcherCall
+	err      error
 }
 
 type launcherCall struct {
@@ -2156,6 +2157,9 @@ type launcherCall struct {
 
 func (f *fakeGomoufoxLauncher) Launch(_ context.Context, opts sessionOptions, dedicated bool) (mcpBrowser, error) {
 	f.calls = append(f.calls, launcherCall{opts: opts, dedicated: dedicated})
+	if f.err != nil {
+		return nil, f.err
+	}
 	if len(f.browsers) == 0 {
 		return nil, errors.New("no browser")
 	}
@@ -2174,6 +2178,7 @@ type fakeMCPBrowser struct {
 	newPageCalls        int
 	contextOptionCounts []int
 	closeCalls          int
+	disconnected        bool
 }
 
 func (b *fakeMCPBrowser) NewContext(_ context.Context, opts ...gomoufox.ContextOption) (mcpContext, error) {
@@ -2202,6 +2207,8 @@ func (b *fakeMCPBrowser) Close() error {
 	b.closeCalls++
 	return nil
 }
+
+func (b *fakeMCPBrowser) IsConnected() bool { return !b.disconnected }
 
 type fakeMCPContext struct {
 	page         *fakeMCPPage
@@ -2994,4 +3001,70 @@ func (l *fakePWLocator) Nth(int) pwbridge.Locator                        { retur
 func (l *fakePWLocator) WaitFor(pwbridge.LocatorWaitForOptions) error    { return nil }
 func (l *fakePWLocator) Screenshot(pwbridge.ScreenshotOptions) ([]byte, error) {
 	return []byte("shot"), nil
+}
+
+func TestGomoufoxFactoryRelaunchesDisconnectedSharedBrowser(t *testing.T) {
+	sharedPage := &fakeMCPPage{title: "Shared", url: "https://example.com"}
+	deadBrowser := &fakeMCPBrowser{context: &fakeMCPContext{page: sharedPage}}
+	freshPage := &fakeMCPPage{title: "Fresh", url: "https://example.com"}
+	freshBrowser := &fakeMCPBrowser{context: &fakeMCPContext{page: freshPage}}
+	launcher := &fakeGomoufoxLauncher{browsers: []mcpBrowser{deadBrowser, freshBrowser}}
+	factory := &gomoufoxFactory{launcher: launcher}
+
+	first, err := factory.NewBrowserSession(context.Background(), sessionOptions{id: "one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !first.IsConnected() {
+		t.Fatalf("expected live session to report IsConnected=true")
+	}
+	if len(launcher.calls) != 1 {
+		t.Fatalf("first launcher calls = %d, want 1", len(launcher.calls))
+	}
+
+	// Simulate the shared browser process dying after session creation.
+	deadBrowser.disconnected = true
+	if first.IsConnected() {
+		t.Fatalf("expected disconnected session to report IsConnected=false")
+	}
+
+	// If relaunch fails, factory.shared stays nil so a subsequent call retries cleanly.
+	launcher.err = errors.New("transient launch error")
+	if _, err := factory.NewBrowserSession(context.Background(), sessionOptions{id: "retry"}); err == nil {
+		t.Fatal("expected relaunch failure")
+	}
+	if deadBrowser.closeCalls != 1 {
+		t.Fatalf("disconnected shared browser Close calls = %d, want 1", deadBrowser.closeCalls)
+	}
+	launcher.err = nil
+
+	// The next session launches a fresh shared browser and succeeds.
+	second, err := factory.NewBrowserSession(context.Background(), sessionOptions{id: "two"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !second.IsConnected() {
+		t.Fatalf("expected fresh session to report IsConnected=true")
+	}
+	if len(launcher.calls) != 3 {
+		t.Fatalf("launcher calls = %d, want 3 (initial + failed retry + fresh shared browser)", len(launcher.calls))
+	}
+	if freshBrowser.newContextCalls != 1 {
+		t.Fatalf("fresh shared browser newContext calls = %d, want 1", freshBrowser.newContextCalls)
+	}
+
+	// Verify defensive nil branches for full coverage.
+	var nilSession *gomoufoxSession
+	if nilSession.IsConnected() {
+		t.Fatalf("nil session must report disconnected")
+	}
+	if (&gomoufoxSession{}).IsConnected() {
+		t.Fatalf("session without browser must report disconnected")
+	}
+	if !(browserAdapter{}).IsConnected() {
+		t.Fatalf("browserAdapter with nil isConnected must default to connected")
+	}
+	if (browserAdapter{isConnected: func() bool { return false }}).IsConnected() {
+		t.Fatalf("browserAdapter must delegate isConnected")
+	}
 }

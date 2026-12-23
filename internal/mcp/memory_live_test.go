@@ -48,12 +48,15 @@ v8.setFlagsFromString('--expose_gc');
 const collectGarbage = require('vm').runInNewContext('gc');
 const path = require('path');
 const root = path.dirname(require.resolve('playwright-core', {paths: [path.dirname(process.argv[1])]}));
-const {ElementHandleDispatcher} = require(path.join(root, 'lib/server/dispatchers/elementHandlerDispatcher.js'));
-const {DispatcherConnection} = require(path.join(root, 'lib/server/dispatchers/dispatcher.js'));
+const {DispatcherConnection} = require(path.join(root, 'lib/coreBundle.js')).server;
 let connection;
+let elementHandleCtor;
 const register = DispatcherConnection.prototype.registerDispatcher;
 DispatcherConnection.prototype.registerDispatcher = function(dispatcher) {
   connection = new WeakRef(this);
+  if (!elementHandleCtor && dispatcher && dispatcher._type === 'ElementHandle') {
+    elementHandleCtor = dispatcher.constructor;
+  }
   return register.call(this, dispatcher);
 };
 let last = '', busy = false;
@@ -64,7 +67,7 @@ setInterval(() => {
   last = request; busy = true;
   const checkpoint = JSON.parse(request);
   const sample = () => {
-    const elementHandles = checkpoint.gc ? v8.queryObjects(ElementHandleDispatcher) : -1;
+    const elementHandles = checkpoint.gc ? (elementHandleCtor ? v8.queryObjects(elementHandleCtor) : 0) : -1;
     const dispatcherCounts = {};
     for (const [bucket, entries] of connection?.deref()?._dispatchersByBucket || []) dispatcherCounts[bucket] = entries.size;
     fs.appendFileSync(%s, JSON.stringify({checkpoint: checkpoint.cycle, pid: process.pid, elementHandles, dispatcherCounts, ...process.memoryUsage(), ...v8.getHeapStatistics()}) + '\n', {mode: 0o600});

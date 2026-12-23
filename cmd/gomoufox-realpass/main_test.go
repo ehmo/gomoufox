@@ -489,7 +489,7 @@ func TestLoadPersonaBundleRejectsInvalidInputs(t *testing.T) {
 		{name: "version", mutate: func(bundle *personaBundle) { bundle.Version = 2 }, want: "version 2 is unsupported"},
 		{name: "OS", mutate: func(bundle *personaBundle) { bundle.PersonaOS = "macos" }, want: `OS "macos" must be "linux"`},
 		{name: "Camoufox version", mutate: func(bundle *personaBundle) { bundle.CamoufoxVersion = "wrong" }, want: `Camoufox version "wrong"`},
-		{name: "config field", mutate: func(bundle *personaBundle) { delete(bundle.Config, "canvas:aaOffset") }, want: `config missing "canvas:aaOffset"`},
+		{name: "config field", mutate: func(bundle *personaBundle) { delete(bundle.Config, "navigator.platform") }, want: `config missing "navigator.platform"`},
 		{name: "Firefox pref", mutate: func(bundle *personaBundle) { delete(bundle.FirefoxUserPrefs, "webgl.force-enabled") }, want: `Firefox prefs missing "webgl.force-enabled"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2023,16 +2023,16 @@ func personaBundleFixture() personaBundle {
 	return personaBundle{
 		Version:         1,
 		PersonaOS:       "linux",
-		CamoufoxVersion: "v135.0.1-beta.24",
+		CamoufoxVersion: "v159.0-beta.52",
 		Config: map[string]any{
-			"navigator.userAgent":           "Mozilla/5.0 (X11; Linux x86_64; rv:135.0) Gecko/20100101 Firefox/135.0",
+			"navigator.userAgent":           "Mozilla/5.0 (X11; Linux x86_64; rv:159.0) Gecko/20100101 Firefox/159.0",
+			"navigator.platform":            "Linux x86_64",
 			"navigator.hardwareConcurrency": 4,
 			"screen.width":                  1920,
 			"screen.height":                 1080,
 			"fonts":                         []string{"Arial"},
 			"webGl:vendor":                  "Mesa",
 			"webGl:renderer":                "llvmpipe",
-			"canvas:aaOffset":               0,
 		},
 		FirefoxUserPrefs: map[string]any{
 			"webgl.enable-webgl2": true,

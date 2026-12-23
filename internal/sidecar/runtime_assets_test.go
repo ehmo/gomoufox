@@ -24,7 +24,7 @@ import (
 	"strings"
 	"testing"
 
-	playwright "github.com/playwright-community/playwright-go"
+	playwright "github.com/mxschmitt/playwright-go"
 )
 
 func TestEnsureRuntimeAssetsWritesManifestCacheLayout(t *testing.T) {
@@ -266,7 +266,7 @@ func TestRuntimeLaunchServerDecodesBase64Payload(t *testing.T) {
 		`Buffer.from(encoded, "base64").toString("utf8")`,
 		`JSON.parse(Buffer.from(encoded, "base64").toString("utf8"))`,
 		`payload.host = "127.0.0.1"`,
-		`new BrowserServerLauncherImpl("firefox").launchServer(payload)`,
+		`playwright.firefox.launchServer(payload)`,
 	} {
 		if !strings.Contains(runtimeLaunchServerJS, want) {
 			t.Fatalf("runtime launch server missing %q:\n%s", want, runtimeLaunchServerJS)
@@ -289,29 +289,18 @@ func TestRuntimeLaunchServerPinsIPv4Loopback(t *testing.T) {
 	if err := os.WriteFile(launchScript, []byte(runtimeLaunchServerJS), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(moduleDir, "index.js"), []byte(""), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	stub := `exports.BrowserServerLauncherImpl = class {
-  constructor(browserName) {
-    if (browserName !== "firefox")
-      throw new Error("launch server did not select Firefox");
-  }
+	indexStub := `exports.firefox = {
   async launchServer(options) {
     if (options.host !== "127.0.0.1")
       throw new Error("launch server did not pin IPv4 loopback");
-    require("./server/dispatchers/dispatcher.js").checkNetworkRetention();
+    require("./lib/coreBundle.js").checkNetworkRetention();
     return {
       wsEndpoint: () => "ws://" + options.host + ":4321/token",
       close: async () => {}
     };
   }
 };`
-	if err := os.WriteFile(filepath.Join(internalDir, "browserServerImpl.js"), []byte(stub), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	dispatcherDir := filepath.Join(internalDir, "server", "dispatchers")
-	if err := os.MkdirAll(dispatcherDir, 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(moduleDir, "index.js"), []byte(indexStub), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	dispatcherStub := `const assert = require("assert");
@@ -319,20 +308,24 @@ class DispatcherConnection {
   constructor() {
     this._dispatchersByBucket = new Map([["Request", new Set()]]);
     this._dispatcherByGuid = new Map();
+    this._activeProgressControllers = new Map();
     this.collected = [];
   }
   maybeDisposeStaleDispatchers(bucket) { this.collected.push(bucket); }
 }
-exports.DispatcherConnection = DispatcherConnection;
+exports.server = { DispatcherConnection };
 exports.checkNetworkRetention = () => {
   const connection = new DispatcherConnection();
   const disposed = [];
-  const add = (guid, timing, failure = null, active = false, childActive = false) => {
+  const add = (guid, timing, failure = null, active = false, childActive = false, connActive = false) => {
+    const childGuid = guid + "-response";
     const dispatcher = {
+      _guid: guid,
       _object: {_responseEndTiming: timing, _failureText: failure},
       _activeProgressControllers: new Set(active ? [1] : []),
-      _dispatchers: new Map(childActive ? [["response", {
-        _activeProgressControllers: new Set([1]), _dispatchers: new Map()
+      _dispatchers: new Map(childActive || connActive ? [["response", {
+        _guid: childGuid,
+        _activeProgressControllers: new Set(childActive ? [1] : []), _dispatchers: new Map()
       }]] : []),
       _dispose(reason) {
         assert.equal(reason, "gc");
@@ -341,18 +334,22 @@ exports.checkNetworkRetention = () => {
         connection._dispatcherByGuid.delete(guid);
       }
     };
+    if (connActive) {
+      connection._activeProgressControllers.set("call@" + guid, { metadata: { objectId: childGuid } });
+    }
     connection._dispatchersByBucket.get("Request").add(guid);
     connection._dispatcherByGuid.set(guid, dispatcher);
   };
   add("inflight", -1);
   add("active-request", 1, null, true);
   add("active-response", 1, null, false, true);
+  add("active-conn-response", 1, null, false, false, true);
   add("failed", -1, "failed");
   for (let i = 0; i < 600; i++) add("completed-" + i, 1);
   connection.maybeDisposeStaleDispatchers("Response");
   assert.equal(connection._dispatchersByBucket.get("Request").size, 513);
   assert(disposed.includes("failed"));
-  for (const guid of ["inflight", "active-request", "active-response"])
+  for (const guid of ["inflight", "active-request", "active-response", "active-conn-response"])
     assert(connection._dispatcherByGuid.has(guid), guid + " was evicted");
   const count = disposed.length;
   connection.maybeDisposeStaleDispatchers("ElementHandle");
@@ -360,6 +357,7 @@ exports.checkNetworkRetention = () => {
   assert.deepEqual(connection.collected, ["Response", "ElementHandle"]);
   connection._dispatchersByBucket.set("Request", new Set());
   connection._dispatcherByGuid.clear();
+  connection._activeProgressControllers.clear();
   for (let i = 0; i < 600; i++) add("busy-" + i, 1, null, true);
   add("constructing-request", 1);
   connection.maybeDisposeStaleDispatchers("Request");
@@ -371,7 +369,7 @@ exports.checkNetworkRetention = () => {
   connection.maybeDisposeStaleDispatchers("Response");
   assert(connection._dispatcherByGuid.has("constructing-request"));
 };`
-	if err := os.WriteFile(filepath.Join(dispatcherDir, "dispatcher.js"), []byte(dispatcherStub), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(internalDir, "coreBundle.js"), []byte(dispatcherStub), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(node, launchScript)
@@ -684,7 +682,7 @@ func TestEnsureRuntimeAssetsDownloadsCamoufoxBrowserWithoutPython(t *testing.T) 
 	if err != nil {
 		t.Fatalf("EnsureRuntimeAssets download: %v", err)
 	}
-	if requestedPath != "/"+CamoufoxBinaryVersion+"/camoufox-"+strings.TrimPrefix(CamoufoxBinaryVersion, "v")+"-lin.x86_64.zip" {
+	if requestedPath != "/"+CamoufoxBinaryVersion+"/camoucat-"+strings.TrimPrefix(CamoufoxBinaryVersion, "v")+"-lin.x86_64.zip" {
 		t.Fatalf("download path = %q", requestedPath)
 	}
 	if _, err := os.Stat(layout.LaunchServerJS); err != nil {
@@ -707,11 +705,11 @@ func TestCamoufoxReleaseAssetURLAndDisabledFetch(t *testing.T) {
 		{"linux", "amd64", "lin.x86_64"},
 		{"linux", "arm64", "lin.arm64"},
 	} {
-		got, err := camoufoxReleaseAssetURL("v135.0.1-beta.24", tc.goos, tc.goarch)
+		got, err := camoufoxReleaseAssetURL("v159.0-beta.52", tc.goos, tc.goarch)
 		if err != nil {
 			t.Fatalf("%s/%s: %v", tc.goos, tc.goarch, err)
 		}
-		wantSuffix := "/v135.0.1-beta.24/camoufox-135.0.1-beta.24-" + tc.suffix + ".zip"
+		wantSuffix := "/v159.0-beta.52/camoucat-159.0-beta.52-" + tc.suffix + ".zip"
 		if !strings.HasSuffix(got, wantSuffix) {
 			t.Fatalf("%s/%s asset URL = %q, want suffix %q", tc.goos, tc.goarch, got, wantSuffix)
 		}
@@ -910,7 +908,7 @@ func TestPinnedPlaywrightDriverOfficialSources(t *testing.T) {
 	}
 	if fixtureDir := os.Getenv("GOMOUFOX_LIVE_DRIVER_FIXTURE_DIR"); fixtureDir != "" {
 		asset := playwrightNodeAssets[runtime.GOOS+"/"+runtime.GOARCH]
-		coreArchive, err := os.ReadFile(filepath.Join(fixtureDir, "playwright-core-1.57.0.tgz"))
+		coreArchive, err := os.ReadFile(filepath.Join(fixtureDir, "playwright-core-1.62.1.tgz"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -935,7 +933,7 @@ func TestPinnedPlaywrightDriverOfficialSources(t *testing.T) {
 			playwrightNodeReleaseBaseURL = origNodeBase
 		}()
 		runtimeAssetHTTPClient = server.Client()
-		playwrightCorePackageURL = server.URL + "/playwright-core-1.57.0.tgz"
+		playwrightCorePackageURL = server.URL + "/playwright-core-1.62.1.tgz"
 		playwrightNodeReleaseBaseURL = server.URL
 	}
 	root := RuntimeAssetCacheRoot(t.TempDir(), runtime.GOOS, runtime.GOARCH)
@@ -981,7 +979,7 @@ func TestInstallRuntimePlaywrightDriverFailsClosed(t *testing.T) {
 			mutateDigests: func() {
 				playwrightCorePackageSHA512 = strings.Repeat("0", sha512.Size*2)
 			},
-			want: "playwright-core 1.57.0 archive checksum mismatch",
+			want: "playwright-core 1.62.1 archive checksum mismatch",
 		},
 		{
 			name: "node checksum",
@@ -992,7 +990,7 @@ func TestInstallRuntimePlaywrightDriverFailsClosed(t *testing.T) {
 				asset.SHA256 = strings.Repeat("0", sha256.Size*2)
 				playwrightNodeAssets["linux/amd64"] = asset
 			},
-			want: "Node.js 24.11.1 archive checksum mismatch",
+			want: "Node.js 24.19.0 archive checksum mismatch",
 		},
 		{
 			name: "unsafe core member",

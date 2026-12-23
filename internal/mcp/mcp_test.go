@@ -3584,6 +3584,7 @@ func (f *fakeBrowserFactory) NewBrowserSession(_ context.Context, opts sessionOp
 }
 
 type fakeBrowserSession struct {
+	disconnected      bool
 	navigateResult    navigateResult
 	navigateCalls     []navigateCall
 	navigateErr       error
@@ -3919,6 +3920,8 @@ func (f *fakeBrowserSession) LoadStorageState(_ context.Context, state *gomoufox
 	return f.loadStateErr
 }
 
+func (f *fakeBrowserSession) IsConnected() bool { return !f.disconnected }
+
 func (f *fakeBrowserSession) Close() error {
 	f.closeCalls++
 	if f.closeFunc != nil {
@@ -4245,5 +4248,85 @@ func requireFields(t *testing.T, tool Tool, want ...string) {
 	}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("%s required = %#v, want %#v", tool.Name, got, want)
+	}
+}
+
+func TestEnsureBrowserSessionRebuildsAfterDisconnect(t *testing.T) {
+	firstSess := &fakeBrowserSession{
+		navigateResult: navigateResult{URL: "https://example.com/app", Title: "App"},
+		storageState:   &gomoufox.StorageState{Cookies: []gomoufox.Cookie{{Name: "sid", Value: "secret"}}},
+	}
+	fresh := &fakeBrowserSession{
+		navigateResult: navigateResult{URL: "https://example.com/next", Title: "Next"},
+		evaluateResult: "ok",
+	}
+	cfg := defaultTestConfig(t)
+	cfg.Policy.AllowSessionExport = true
+	cfg.Policy.EnableEval = true
+	cfg.Validator = &fakeValidator{}
+	cfg.BrowserFactory = &fakeBrowserFactory{sessions: []*fakeBrowserSession{firstSess, fresh}}
+	server := newTestServer(t, cfg)
+
+	first := server.Handle(context.Background(), "browser_navigate", raw(`{"url":"https://example.com/app","session_id":"work"}`))
+	if first.IsError {
+		t.Fatalf("first navigate failed: %#v", first.Payload)
+	}
+
+	// Simulate the browser process dying after navigation.
+	firstSess.disconnected = true
+
+	// session_create reuse_if_exists must report browser_started=false when dead.
+	reused := server.Handle(context.Background(), "session_create", raw(`{"session_id":"work","reuse_if_exists":true}`))
+	if reused.IsError || reused.Payload["browser_started"] != false {
+		t.Fatalf("reused disconnected session = %#v, want browser_started=false", reused.Payload)
+	}
+
+	// session_save must refuse to silently spawn a blank session and overwrite saved state.
+	saveFile := filepath.Join(cfg.SessionDir, "existing.json")
+	if err := os.WriteFile(saveFile, []byte(`{"cookies":[{"name":"keep"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saved := server.Handle(context.Background(), "session_save", raw(`{"path":"existing.json","overwrite":true,"session_id":"work"}`))
+	if !saved.IsError || saved.Payload["error"] != "browser_start_failed" {
+		t.Fatalf("session_save on disconnected browser = %#v, want browser_start_failed", saved.Payload)
+	}
+	kept, err := os.ReadFile(saveFile)
+	if err != nil || !strings.Contains(string(kept), `"keep"`) {
+		t.Fatalf("existing saved session was modified: %q err=%v", kept, err)
+	}
+	if firstSess.closeCalls != 1 {
+		t.Fatalf("dead session Close calls = %d, want 1", firstSess.closeCalls)
+	}
+
+	// A follow-up tool call rebuilds the session on a fresh browser without stale URL provenance.
+	evalRes := server.Handle(context.Background(), "browser_evaluate", raw(`{"script":"1+1","session_id":"work"}`))
+	if evalRes.IsError {
+		t.Fatalf("evaluate on rebuilt session failed: %#v", evalRes.Payload)
+	}
+	if prov, ok := evalRes.Payload["provenance"].(map[string]any); ok && prov["url"] == "https://example.com/app" {
+		t.Fatalf("rebuilt session kept stale pre-crash URL provenance: %#v", evalRes.Payload)
+	}
+	if len(fresh.evaluateCalls) != 1 {
+		t.Fatalf("fresh session evaluate calls = %d, want 1", len(fresh.evaluateCalls))
+	}
+
+	// Active HAR session must fail explicitly instead of silently restarting/overwriting HAR.
+	harDead := &fakeBrowserSession{navigateResult: navigateResult{URL: "https://example.com", Title: "HAR"}}
+	cfgHAR := defaultTestConfig(t)
+	cfgHAR.Policy.AllowHARRecording = true
+	cfgHAR.Validator = &fakeValidator{}
+	cfgHAR.BrowserFactory = &fakeBrowserFactory{sessions: []*fakeBrowserSession{harDead}}
+	serverHAR := newTestServer(t, cfgHAR)
+	started := serverHAR.Handle(context.Background(), "browser_har_start", raw(`{"session_id":"rec","path":"cap.har"}`))
+	if started.IsError {
+		t.Fatalf("har start failed: %#v", started.Payload)
+	}
+	harDead.disconnected = true
+	navAfterCrash := serverHAR.Handle(context.Background(), "browser_navigate", raw(`{"url":"https://example.com","session_id":"rec"}`))
+	if !navAfterCrash.IsError || navAfterCrash.Payload["error"] != "browser_start_failed" {
+		t.Fatalf("navigate on dead HAR session = %#v, want browser_start_failed", navAfterCrash.Payload)
+	}
+	if harDead.closeCalls != 1 {
+		t.Fatalf("dead HAR session Close calls = %d, want 1", harDead.closeCalls)
 	}
 }

@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.1.35
+
+- Migrate `playwright-go` from `github.com/playwright-community/playwright-go`
+  v0.5700.1 to `github.com/mxschmitt/playwright-go` v0.6201.1, removing the
+  EOL `github.com/go-jose/go-jose/v3` transitive dependency and resolving
+  `GO-2026-6812` and `GO-2026-6813`.
+- Upgrade the pinned browser stack together to Playwright 1.62.1 (Node.js
+  24.19.0), Camoucat (formerly Camoufox) browser `v159.0-beta.52`, and
+  legacy Python sidecar `camoufox==0.5.11` (`camoucat==0.5.12`) with
+  `playwright==1.62.0` on Python 3.12 through 3.14. Note that Camoucat v159
+  removed browser-side humanization; `WithHumanize` / `--humanize` remains
+  accepted for compatibility without browser-side cursor motion.
+- Update the node-direct launch server for Playwright 1.62.1's `coreBundle`
+  layout and connection-scoped active progress tracking.
+- Relaunch the shared MCP browser and rebuild sessions whose underlying
+  browser process died instead of failing subsequent tool calls with
+  `browser_start_failed` until server restart, while clearing stale URL
+  provenance and refusing silent rebuilds on `session_save` or active HAR
+  captures.
+- Wrap Playwright driver version mismatch errors as `ErrVersionMismatch` with
+  actionable `go.mod` pinning guidance.
+- Build with Go 1.26.12 and `golang.org/x/net` v0.64.0 to fix `GO-2026-7049`,
+  `GO-2026-7051`, and `GO-2026-7052`.
+- Refresh the hash-locked Python dependencies and Go/Python benchmark evidence.
+
 ## v0.1.34
 
 - Keep realpass memory and CPU caps when a blocked or failed outcome is allowed.

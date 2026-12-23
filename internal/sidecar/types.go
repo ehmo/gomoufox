@@ -7,12 +7,14 @@ import (
 )
 
 const (
-	RequiredCamoufox       = "0.4.11"
-	RequiredPlaywright     = "1.57.0"
-	RequiredPlaywrightJSON = "1.57.0-beta-1764944708000"
-	RequiredPip            = "26.1.2"
-	PlaywrightGoVersion    = "v0.5700.1"
-	CamoufoxBinaryVersion  = "v135.0.1-beta.24"
+	RequiredCamoufox         = "0.5.11"
+	RequiredPlaywright       = "1.62.1"
+	RequiredPlaywrightPython = "1.62.0"
+	RequiredPlaywrightJSON   = "1.62.1"
+	RequiredPip              = "26.1.2"
+	PlaywrightGoModule       = "github.com/mxschmitt/playwright-go"
+	PlaywrightGoVersion      = "v0.6201.1"
+	CamoufoxBinaryVersion    = "v159.0-beta.52"
 )
 
 const (

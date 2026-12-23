@@ -19,10 +19,10 @@ func inspectionFixture(t *testing.T) (string, RuntimeRoot) {
 		if err := driver(ctx, root, opts); err != nil {
 			return err
 		}
-		if err := os.WriteFile(root.NodeJS, []byte("#!/bin/sh\nif [ \"$1\" = '--version' ]; then echo v24.11.1; else echo 'Version 1.57.0'; fi\n"), 0700); err != nil {
+		if err := os.WriteFile(root.NodeJS, []byte("#!/bin/sh\nif [ \"$1\" = '--version' ]; then echo v24.19.0; else echo 'Version 1.62.1'; fi\n"), 0700); err != nil {
 			return err
 		}
-		return os.WriteFile(filepath.Join(root.PlaywrightPackageDir, "package.json"), []byte(`{"version":"1.57.0"}`), 0600)
+		return os.WriteFile(filepath.Join(root.PlaywrightPackageDir, "package.json"), []byte(`{"version":"1.62.1"}`), 0600)
 	}
 	cache := t.TempDir()
 	root, err := EnsureRuntimeAssets(context.Background(), InstallOptions{VenvDir: cache})
@@ -50,7 +50,7 @@ func TestInspectInstallationReportsObservedVersionsWithoutWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := InspectInstallation(context.Background(), cache, "")
-	if r.Runtime != RuntimeNodeDirect || r.CacheDir != cache || !r.RuntimeAssets.OK || r.RuntimeAssets.Status != "verified" || !r.Node.OK || r.Node.Version != "24.11.1" || !r.Playwright.OK || r.Playwright.Version != "1.57.0" || r.Playwright.DriverVersion != "1.57.0" || r.CamoufoxPkg.Status != "not_required" || r.CamoufoxBin.Path != filepath.Join(root.BrowserResourcesDir, "camoufox") {
+	if r.Runtime != RuntimeNodeDirect || r.CacheDir != cache || !r.RuntimeAssets.OK || r.RuntimeAssets.Status != "verified" || !r.Node.OK || r.Node.Version != "24.19.0" || !r.Playwright.OK || r.Playwright.Version != "1.62.1" || r.Playwright.DriverVersion != "1.62.1" || r.CamoufoxPkg.Status != "not_required" || r.CamoufoxBin.Path != filepath.Join(root.BrowserResourcesDir, "camoufox") {
 		t.Fatalf("inspection = %#v", r)
 	}
 	after, err := treeSHA256(cache)
@@ -161,7 +161,7 @@ func TestInspectPythonInstallation(t *testing.T) {
 	}
 	camoufoxManifestSHA256[key] = []string{sum}
 	r := InspectInstallation(context.Background(), cache, RuntimePython)
-	if r.RuntimeAssets.OK || r.Venv.Status != "missing_environment" {
+	if r.RuntimeAssets.OK || r.Venv.Status != "missing_environment" || !r.Playwright.OK || r.Playwright.DriverVersion != RequiredPlaywright {
 		t.Fatalf("missing venv = %#v", r)
 	}
 	bin := filepath.Join(cache, "bin")
@@ -169,7 +169,7 @@ func TestInspectPythonInstallation(t *testing.T) {
 		t.Fatal(err)
 	}
 	python := filepath.Join(bin, "python")
-	metadata := `{"python":"3.13.0","camoufox":"` + RequiredCamoufox + `","playwright":"` + RequiredPlaywright + `"}`
+	metadata := `{"python":"3.13.0","camoufox":"` + RequiredCamoufox + `","playwright":"` + RequiredPlaywrightPython + `"}`
 	script := "#!/bin/sh\n[ \"$1\" = '-B' ] && [ \"$2\" = '-I' ] && [ \"$3\" = '-c' ] || exit 1\nprintf '%s\\n' '" + metadata + "'\n"
 	if err := os.WriteFile(python, []byte(script), 0700); err != nil {
 		t.Fatal(err)
@@ -255,7 +255,7 @@ func TestInspectionReportsUnavailableProcessesAndFiles(t *testing.T) {
 	if r.Node.Status != "unavailable" || r.Playwright.Status != "unavailable" {
 		t.Fatalf("failing version processes = %#v", r)
 	}
-	if err := os.WriteFile(root.NodeJS, []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then echo v24.11.1; else echo 'Version 0.0.1'; fi\n"), 0700); err != nil {
+	if err := os.WriteFile(root.NodeJS, []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then echo v24.19.0; else echo 'Version 0.0.1'; fi\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	refreshInspectionManifest(t, root)

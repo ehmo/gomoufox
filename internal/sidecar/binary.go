@@ -18,12 +18,11 @@ var (
 	binarySizeWarningOnce   sync.Once
 	binarySizeWarningWriter io.Writer = os.Stderr
 	camoufoxManifestSHA256            = map[string][]string{
-		"v135.0.1-beta.24/darwin/arm64": {
-			"11b8ffa50607f52123abc3426ea404079880b58881f53ce28aac9782780f3f16",
-			"bd9fac6728f62a12ce4fdc587013978aa0a63e574f026c0f6facfc1c9df64d87",
+		"v159.0-beta.52/darwin/arm64": {
+			"a25c2feff7088ffc730828ce526257c66913e80a94249b69aef8b4dfbc7ae307",
 		},
-		"v135.0.1-beta.24/linux/amd64": {
-			"41dbd88d7bf89ec667586b77bf4ea33518233bca4e4824c61d89d1cc052de4c7",
+		"v159.0-beta.52/linux/amd64": {
+			"a7c7047381d10499dcb535203fabd89980a073f05a2b7311f5ee28b80a48e0f7",
 		},
 	}
 	camoufoxManifestRel    = filepath.Rel
@@ -167,32 +166,36 @@ func browserExecutableCandidates() []string {
 	switch sidecarGOOS {
 	case "darwin":
 		return []string{
+			filepath.Join("Camoucat.app", "Contents", "MacOS", "camoucat"),
+			filepath.Join("Camoucat.app", "Contents", "MacOS", "firefox"),
 			filepath.Join("Camoufox.app", "Contents", "MacOS", "camoufox"),
 			filepath.Join("Camoufox.app", "Contents", "MacOS", "firefox"),
 			filepath.Join("Firefox.app", "Contents", "MacOS", "camoufox"),
 			filepath.Join("Firefox.app", "Contents", "MacOS", "firefox"),
+			filepath.Join("Contents", "MacOS", "camoucat"),
 			filepath.Join("Contents", "MacOS", "camoufox"),
 			filepath.Join("Contents", "MacOS", "firefox"),
 			"firefox",
+			"camoucat",
 			"camoufox",
 		}
 	case "windows":
-		return []string{"firefox.exe", "camoufox.exe"}
+		return []string{"camoucat.exe", "firefox.exe", "camoufox.exe"}
 	case "linux":
-		return []string{"camoufox-bin", "camoufox", "firefox"}
+		return []string{"camoucat-bin", "camoucat", "camoufox-bin", "camoufox", "firefox"}
 	default:
-		return []string{"firefox", "camoufox"}
+		return []string{"firefox", "camoucat", "camoufox"}
 	}
 }
 
 func isBrowserExecutableName(name string) bool {
 	switch sidecarGOOS {
 	case "windows":
-		return strings.EqualFold(name, "firefox.exe") || strings.EqualFold(name, "camoufox.exe")
+		return strings.EqualFold(name, "camoucat.exe") || strings.EqualFold(name, "firefox.exe") || strings.EqualFold(name, "camoufox.exe")
 	case "linux":
-		return name == "camoufox-bin" || name == "camoufox" || name == "firefox"
+		return name == "camoucat-bin" || name == "camoucat" || name == "camoufox-bin" || name == "camoufox" || name == "firefox"
 	default:
-		return name == "firefox" || name == "camoufox"
+		return name == "firefox" || name == "camoucat" || name == "camoufox"
 	}
 }
 

@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/playwright-community/playwright-go"
+	"github.com/mxschmitt/playwright-go"
 
 	gomoufox "github.com/ehmo/gomoufox"
 	"github.com/ehmo/gomoufox/camoufoxcfg"

@@ -11,33 +11,22 @@ import (
 	"github.com/ehmo/gomoufox/internal/policy"
 )
 
-const pythonLaunchPayloadScript = `
-import contextlib
-import json
-import os
-from pathlib import Path
-import sys
-
-import orjson
-from browserforge.fingerprints import Screen
-from camoufox.addons import DefaultAddons
-import camoufox.pkgman as camoufox_pkgman
-import camoufox.utils as camoufox_utils
-from camoufox.server import launch_options, to_camel_case_dict
-` + pythonNativeWindowScript + `
+const pythonLaunchOptionsScript = `
 launch_kwargs = orjson.loads(sys.stdin.buffer.read())
 window_keys = native_window_keys(launch_kwargs)
-managed_executable_path = launch_kwargs.pop("executable_path", None)
+managed_executable_path = launch_kwargs.get("executable_path")
 if managed_executable_path:
     managed_executable = Path(managed_executable_path).resolve()
-    managed_root = managed_executable.parents[3] if sys.platform == "darwin" else managed_executable.parent
+    managed_root = managed_executable.parents[3] if sys.platform == "darwin" and len(managed_executable.parents) > 3 else managed_executable.parent
     camoufox_pkgman.INSTALL_DIR = managed_root
-    camoufox_pkgman.camoufox_path = lambda download_if_missing=True: managed_root
-    camoufox_utils.installed_verstr = lambda: "135.0.1-beta.24"
+    launch_kwargs["executable_path"] = str(managed_executable)
     launch_kwargs["exclude_addons"] = [DefaultAddons.UBO]
 persistent_user_data_dir = None
 if launch_kwargs.pop("persistent_context", False):
     persistent_user_data_dir = launch_kwargs.pop("user_data_dir", None)
+humanize_value = launch_kwargs.get("humanize")
+if isinstance(humanize_value, (int, float)) and not isinstance(humanize_value, bool):
+    launch_kwargs["humanize"] = humanize_value > 0
 screen_value = launch_kwargs.get("screen")
 if isinstance(screen_value, dict):
     width = screen_value.get("width")
@@ -61,6 +50,21 @@ payload["host"] = "127.0.0.1"
 if persistent_user_data_dir:
     payload["_userDataDir"] = persistent_user_data_dir
     payload["_sharedBrowser"] = True
+`
+
+const pythonLaunchPayloadScript = `
+import contextlib
+import json
+import os
+from pathlib import Path
+import sys
+
+import orjson
+from camoufox.fingerprints import Screen
+from camoufox.addons import DefaultAddons
+import camoufox.pkgman as camoufox_pkgman
+from camoufox.server import launch_options, to_camel_case_dict
+` + pythonNativeWindowScript + pythonLaunchOptionsScript + `
 print(json.dumps(payload, separators=(",", ":")))
 `
 

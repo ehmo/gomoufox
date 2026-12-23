@@ -14,6 +14,10 @@ func WithHeadless(mode camoufoxcfg.HeadlessMode) Option {
 	return func(c *launchConfig) { c.headless = mode }
 }
 
+// WithHumanize routes launch through the legacy Python sidecar for backwards
+// compatibility. Camoucat v159 / camoufox 0.5.11 moved input humanization from
+// the browser to Python's Playwright client wrapper, so browser-side cursor
+// motion is no longer performed over launchServer.
 func WithHumanize(maxDuration time.Duration) Option {
 	return func(c *launchConfig) {
 		v := maxDuration.Seconds()

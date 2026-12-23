@@ -79,10 +79,9 @@ func TestWriteLauncherReadsLaunchArgsFromStdin(t *testing.T) {
 	text := string(data)
 	for _, want := range []string{
 		`orjson.loads(sys.stdin.buffer.read())`,
-		`managed_executable_path = launch_kwargs.pop("executable_path", None)`,
+		`managed_executable_path = launch_kwargs.get("executable_path")`,
 		`camoufox_pkgman.INSTALL_DIR = managed_root`,
-		`camoufox_pkgman.camoufox_path = lambda download_if_missing=True: managed_root`,
-		`camoufox_utils.installed_verstr = lambda: "135.0.1-beta.24"`,
+		`launch_kwargs["executable_path"] = str(managed_executable)`,
 		`launch_kwargs["exclude_addons"] = [DefaultAddons.UBO]`,
 		`os.path.realpath(config.get("executable_path", ""))`,
 		`persistent_user_data_dir = launch_kwargs.pop("user_data_dir", None)`,
@@ -109,10 +108,9 @@ func TestWriteLauncherReadsLaunchArgsFromStdin(t *testing.T) {
 
 func TestPythonLaunchPayloadScriptUsesPinnedManagedBrowser(t *testing.T) {
 	for _, want := range []string{
-		`managed_executable_path = launch_kwargs.pop("executable_path", None)`,
+		`managed_executable_path = launch_kwargs.get("executable_path")`,
 		`camoufox_pkgman.INSTALL_DIR = managed_root`,
-		`camoufox_pkgman.camoufox_path = lambda download_if_missing=True: managed_root`,
-		`camoufox_utils.installed_verstr = lambda: "135.0.1-beta.24"`,
+		`launch_kwargs["executable_path"] = str(managed_executable)`,
 		`launch_kwargs["exclude_addons"] = [DefaultAddons.UBO]`,
 		`os.path.realpath(config.get("executable_path", ""))`,
 		`payload["host"] = "127.0.0.1"`,
@@ -146,12 +144,43 @@ func TestPythonLaunchPathsPassIPv4LoopbackBehaviorally(t *testing.T) {
 		t.Fatalf("Python launch payload host = %#v", payload["host"])
 	}
 
+	// Verify numeric humanize coercion and explicit canvas_noise opt-out pref.
+	posHumanize := 1.25
+	zeroHumanize := 0.0
+	for _, tc := range []struct {
+		name     string
+		humanize *float64
+		prefs    map[string]any
+		wantHum  bool
+		wantCN   any
+	}{
+		{name: "positive humanize", humanize: &posHumanize, wantHum: true, wantCN: nil},
+		{name: "zero humanize and canvas_noise opt-out", humanize: &zeroHumanize, prefs: map[string]any{"privacy.baselineFingerprintingProtection.overrides": ""}, wantHum: false, wantCN: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := BuildPythonLaunchPayload(context.Background(), python, Config{
+				Humanize:     tc.humanize,
+				FirefoxPrefs: tc.prefs,
+				ExtraEnv:     []string{"PYTHONPATH=" + stubs},
+			})
+			if err != nil {
+				t.Fatalf("build payload: %v", err)
+			}
+			if got["humanize"] != tc.wantHum {
+				t.Fatalf("humanize = %#v, want %v", got["humanize"], tc.wantHum)
+			}
+			if got["canvas_noise"] != tc.wantCN {
+				t.Fatalf("canvas_noise = %#v, want %#v", got["canvas_noise"], tc.wantCN)
+			}
+		})
+	}
+
 	nodeDir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(nodeDir, "package"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	node := filepath.Join(nodeDir, "node")
-	if err := os.WriteFile(node, []byte("#!/bin/sh\n/bin/cat > \"$GOMOUFOX_TEST_LAUNCH_PAYLOAD\"\n"), 0o700); err != nil {
+	if err := os.WriteFile(node, []byte("#!/bin/sh\nIFS= read -r line\nprintf '%s\\n' \"$line\" > \"$GOMOUFOX_TEST_LAUNCH_PAYLOAD\"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	launchScript := filepath.Join(nodeDir, "launchServer.js")
@@ -230,7 +259,7 @@ func TestWriteLauncherDoesNotPersistLaunchSecrets(t *testing.T) {
 	text := string(data)
 	for _, want := range []string{
 		`orjson.loads(sys.stdin.buffer.read())`,
-		`from browserforge.fingerprints import Screen`,
+		`from camoufox.fingerprints import Screen`,
 		`launch_kwargs["screen"] = Screen(min_width=width, max_width=width, min_height=height, max_height=height)`,
 		`launch_kwargs["window"] = (window_value.get("width"), window_value.get("height"))`,
 		`launch_kwargs["webgl_config"] = (webgl_value.get("vendor"), webgl_value.get("renderer"))`,
@@ -1688,21 +1717,15 @@ def loads(value):
 def dumps(value):
     return json.dumps(value, separators=(",", ":")).encode()
 `,
-		"browserforge/__init__.py": "",
-		"browserforge/fingerprints.py": `class Screen:
+		"camoufox/__init__.py": "",
+		"camoufox/fingerprints.py": `class Screen:
     def __init__(self, **values):
         self.values = values
 `,
-		"camoufox/__init__.py": "",
 		"camoufox/addons.py": `class DefaultAddons:
     UBO = "ubo"
 `,
 		"camoufox/pkgman.py": `INSTALL_DIR = None
-def camoufox_path(download_if_missing=True):
-    return INSTALL_DIR
-`,
-		"camoufox/utils.py": `def installed_verstr():
-    return ""
 `,
 		"camoufox/server.py": `import os
 from pathlib import Path

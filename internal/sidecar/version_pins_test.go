@@ -16,7 +16,7 @@ func TestVersionPinsMatchGoModAndDocs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	re := regexp.MustCompile(`(?m)^\s*github\.com/playwright-community/playwright-go\s+(\S+)`)
+	re := regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(PlaywrightGoModule) + `\s+(\S+)`)
 	match := re.FindSubmatch(goMod)
 	if match == nil {
 		t.Fatalf("go.mod missing playwright-go requirement\n%s", goMod)

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	playwright "github.com/playwright-community/playwright-go"
+	playwright "github.com/mxschmitt/playwright-go"
 )
 
 type RealConnector struct {
